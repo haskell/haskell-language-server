@@ -78,11 +78,7 @@ modifyDynFlags f = do
 -- | Given a 'Unit' try and find the associated 'PackageConfig' in the environment.
 lookupPackageConfig :: Unit -> HscEnv -> Maybe GHC.UnitInfo
 lookupPackageConfig unit env =
-    Compat.lookupUnit' False unitState prClsre unit
-    where
-        unitState = Compat.getUnitInfoMap env
-        prClsre = preloadClosureUs env
-
+  Compat.lookupUnit' False (Compat.unitState env) unit
 
 -- | Convert from the @text@ package to the @GHC@ 'StringBuffer'.
 --   Currently implemented somewhat inefficiently (if it ever comes up in a profile).
