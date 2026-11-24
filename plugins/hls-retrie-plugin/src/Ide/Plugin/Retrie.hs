@@ -1,13 +1,7 @@
-{-# LANGUAGE CPP                   #-}
-{-# LANGUAGE DeriveAnyClass        #-}
-{-# LANGUAGE DerivingStrategies    #-}
-{-# LANGUAGE LambdaCase            #-}
-{-# LANGUAGE OverloadedStrings     #-}
-{-# LANGUAGE PartialTypeSignatures #-}
-{-# LANGUAGE PatternSynonyms       #-}
-{-# LANGUAGE RecordWildCards       #-}
-{-# LANGUAGE TypeFamilies          #-}
-{-# LANGUAGE ViewPatterns          #-}
+{-# LANGUAGE CPP               #-}
+{-# LANGUAGE LambdaCase        #-}
+{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ViewPatterns      #-}
 -- | A plugin that uses the retrie library to apply source-to-source
 -- transformations across the workspace.
 module Ide.Plugin.Retrie
@@ -25,8 +19,7 @@ import           Control.Monad.Trans.Class            (MonadTrans (lift))
 import           Control.Monad.Trans.Except           (ExceptT (..), runExceptT)
 import           Control.Monad.Trans.Maybe            (MaybeT, hoistMaybe,
                                                        runMaybeT)
-import           Data.Aeson                           (FromJSON (..),
-                                                       ToJSON (..))
+import           Data.Aeson                           (ToJSON (..))
 import           Data.Bifunctor                       (second)
 import           Data.Data
 import           Data.Either                          (partitionEithers)
@@ -59,7 +52,6 @@ import           Development.IDE.GHC.Compat.Util      hiding (toList, try)
 import           Development.IDE.Spans.AtPoint        (LookupModule,
                                                        nameToLocation)
 import           Development.IDE.Types.Shake          (WithHieDb)
-import           GHC.Generics                         (Generic)
 import           GHC.Iface.Ext.Types                  (BindType (RegularBind),
                                                        ContextInfo (RecField, ValBind),
                                                        identInfo)
@@ -79,9 +71,7 @@ import           System.FilePath                      (takeFileName)
 import           Data.Generics                        (GenericQ, everything,
                                                        extQ, listify, mkQ)
 import           Retrie                               (Annotated (astA),
-                                                       AnnotatedModule, Options,
-                                                       Options_ (..),
-                                                       Verbosity (Loud),
+                                                       AnnotatedModule,
                                                        applyWithUpdate,
                                                        applyWithUpdateAndStrategy,
                                                        topDown)
@@ -92,10 +82,7 @@ import           Retrie.ExactPrint                    (AnnotatedImports,
                                                        TransformT, transformA)
 import           Retrie.Expr                          (mkLocatedHsVar)
 import           Retrie.Fixity                        (FixityEnv)
-import           Retrie.Monad                         (Retrie, getGroundTerms,
-                                                       runRetrie)
-import           Retrie.Options                       (defaultOptions,
-                                                       getTargetFiles)
+import           Retrie.Monad                         (Retrie, runRetrie)
 import           Retrie.Replace                       (Change (..),
                                                        Replacement (..))
 import           Retrie.Rewrites
@@ -109,37 +96,10 @@ import           Ide.Plugin.Retrie.Imports
 import           Ide.Plugin.Retrie.Log
 import           Ide.Plugin.Retrie.Orphans            ()
 import           Ide.Plugin.Retrie.Rules
+import           Ide.Plugin.Retrie.Targets
+import           Ide.Plugin.Retrie.Types
 import           Ide.Plugin.Retrie.Utils
 
-
--- | Optionally restrict rewrites to a single location (i.e. inline this use
--- site only).
-data SiteRestriction
-  = Everywhere    -- ^ rewrite everywhere
-  | Site Location -- ^ rewrite only here
-  deriving (Eq, Show, Generic, FromJSON, ToJSON)
-
--- | Parameters for the runRetrie rewrite.
-data RunRetrieParams = RunRetrieParams
-  { spec            :: RewriteSpec
-  , originatingFile :: Uri
-  , site            :: SiteRestriction
-  }
-  deriving (Eq, Show, Generic, FromJSON, ToJSON)
-
-data RunRetrieInlineThisParams = RunRetrieInlineThisParams
-  { inlineIntoThisLocation :: SiteRestriction
-  , inlineTargetFile       :: Uri
-  , inlineFromThisLocation :: Location
-  , inlineThisDefinition   :: T.Text
-  }
-  deriving (Eq, Show, Generic, FromJSON, ToJSON)
-
--- | Data passed back from the client as part of the resolve stage.
-data RetrieResolveData
-  = ResolveRunRetrie RunRetrieParams
-  | ResolveInlineThis RunRetrieInlineThisParams
-  deriving (Eq, Show, Generic, FromJSON, ToJSON)
 
 descriptor :: Recorder (WithPriority Log) -> PluginId -> PluginDescriptor IdeState
 descriptor recorder plId =
@@ -636,22 +596,6 @@ instance Exception CallRetrieError
 
 fileNameFromNFP :: NormalizedFilePath -> String
 fileNameFromNFP = takeFileName . fromNormalizedFilePath
-
--- | Lists all files affected by the rewrites.
-getTargets :: SiteRestriction -> Retrie a -> Set.HashSet NormalizedFilePath -> IO [NormalizedFilePath]
-getTargets (Site loc) _ _ = pure [getLocationNfp loc]
-getTargets _ retrie knownFiles = map toNormalizedFilePath' <$>
-  getTargetFiles retrieOptions (getGroundTerms retrie)
-    where
-      -- TODO cover all workspaceFolders
-      target = "."
-
-      retrieOptions :: Retrie.Options
-      retrieOptions = (defaultOptions target)
-        { Retrie.verbosity = Loud
-        , Retrie.targetFiles = map fromNormalizedFilePath $
-            Set.toList knownFiles
-        }
 
 siteToSpan :: SiteRestriction -> Maybe RealSrcSpan
 siteToSpan site = case site of
