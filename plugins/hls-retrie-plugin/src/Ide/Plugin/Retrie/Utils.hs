@@ -1,6 +1,3 @@
-{-# LANGUAGE CPP             #-}
-{-# LANGUAGE RecordWildCards #-}
-
 module Ide.Plugin.Retrie.Utils
   ( findBinder
   , definedAt
