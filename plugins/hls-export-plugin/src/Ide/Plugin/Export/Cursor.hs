@@ -2,9 +2,12 @@ module Ide.Plugin.Export.Cursor
   ( ExportFlavor (..)
   , UnderCursor (..)
   , locateUnderCursor
+  , exportableEntities
+  , exportsImplicitly
   ) where
 
 import           Control.Applicative        ((<|>))
+import           Data.Bifunctor             (second)
 import           Data.Foldable              (toList)
 import           Data.List                  (find)
 import           Data.Maybe
@@ -54,7 +57,26 @@ declEntities = \case
   TyClD _ ClassDecl {tcdLName = lname}       -> [(ExportAll, lname)]
   TyClD _ SynDecl {tcdLName = lname}         -> [(ExportName, lname)]
   TyClD _ FamDecl {tcdFam = fam}             -> [(ExportAbs, fdLName fam)]
+  ForD _ ForeignImport {fd_name = lname}     -> [(ExportName, lname)]
   _                                          -> []
+
+exportableEntities :: HsDecl GhcPs -> [(ExportFlavor, RdrName)]
+exportableEntities decl =
+  let declared = map (second unLoc) (declEntities decl)
+      values = case decl of
+        ValD _ PatBind {pat_lhs = lhs} -> collectPatBinders CollNoDictBinders lhs
+        ValD _ (PatSynBind _ PSB {psb_args = RecCon fields}) ->
+          map (unLoc . recordPatSynPatVar) fields
+        _ -> []
+  in declared ++ map (ExportName,) values
+
+-- | Whether the module exports something from the declaration implicitly.
+exportsImplicitly :: HsDecl GhcPs -> Bool
+exportsImplicitly = \case
+  InstD _ DataFamInstD {}                                           -> True
+  InstD _ ClsInstD {cid_inst = ClsInstDecl {cid_datafam_insts = is}} -> not (null is)
+  SpliceD {}                                                        -> True
+  _                                                                 -> False
 
 classifyDecl :: Position -> HsDecl GhcPs -> Maybe UnderCursor
 classifyDecl pos decl =
