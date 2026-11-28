@@ -1,7 +1,8 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 module Development.IDE.GHC.ExactPrint.CPP
-  ( spanHasCpp
+  ( isCppModule
+  , spanHasCpp
   , isCppDirective
   ) where
 
@@ -9,7 +10,13 @@ import           Data.Text                   (Text)
 import qualified Data.Text                   as T
 import           Data.Text.Utf16.Rope.Mixed  (Rope)
 import           Development.IDE.Core.Text   (takeLineRange)
+import           Development.IDE.GHC.Compat  (ModSummary, ms_hspp_opts, xopt)
+import qualified GHC.LanguageExtensions.Type as LangExt
 import           Language.LSP.Protocol.Types (Position (..), Range (..))
+
+-- | Whether the module is compiled with CPP.
+isCppModule :: ModSummary -> Bool
+isCppModule = xopt LangExt.Cpp . ms_hspp_opts
 
 -- | Whether the source over @range@ holds a CPP directive.
 spanHasCpp :: Maybe Rope -> Range -> Bool
