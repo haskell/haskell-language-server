@@ -32,16 +32,19 @@ import           GHC                             (LocatedN)
 #if MIN_VERSION_ghc(9,11,0)
 import           GHC                             (DeltaPos (..), EpAnn (..),
                                                   EpToken (..),
+                                                  EpaLocation' (..),
                                                   NameAdornment (..), NoAnn,
                                                   SrcSpanAnnA, TrailingAnn (..))
 #elif MIN_VERSION_ghc(9,9,0)
 import           GHC                             (DeltaPos (..), EpAnn (..),
+                                                  EpaLocation' (..),
                                                   NameAdornment (..), NoAnn,
                                                   SrcSpanAnnA, TrailingAnn (..))
 #else
 import           GHC                             (Anchor (..),
                                                   AnchorOperation (..),
                                                   DeltaPos (..), EpAnn (..),
+                                                  EpaLocation (..),
                                                   NameAdornment (NameParens),
                                                   SrcSpanAnn' (..), SrcSpanAnnA,
                                                   TrailingAnn (..),
@@ -113,7 +116,15 @@ removeListItem p items = case break p items of
 
 -- | Replace an item's trailing comma with @c@, preserving its delta.
 withTrailingComma :: TrailingAnn -> SrcSpanAnnA -> SrcSpanAnnA
-withTrailingComma c = overTrailingAnns (\as -> filter (not . isCommaAnn) as ++ [c])
+withTrailingComma c = overTrailingAnns (\as -> filter (not . isCommaAnn) as ++ [withoutComments c])
+  where
+    -- Drop comments preceding a comma, otherwise we print them twice.
+#if MIN_VERSION_ghc(9,11,0)
+    withoutComments (AddCommaAnn (EpTok (EpaDelta s dp _))) = AddCommaAnn (EpTok (EpaDelta s dp []))
+#else
+    withoutComments (AddCommaAnn (EpaDelta dp _)) = AddCommaAnn (EpaDelta dp [])
+#endif
+    withoutComments other = other
 
 modifyAnns :: LocatedAn a ast -> (a -> a) -> LocatedAn a ast
 #if MIN_VERSION_ghc(9,9,0)
