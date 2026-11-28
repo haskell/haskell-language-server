@@ -588,6 +588,61 @@ main = defaultTestRunner $ testGroup "Export"
             ]
         ]
 
+    , testGroup "Export all symbols"
+        [ editCase "implicit module gets a list of every symbol" "Export all symbols"
+            [__i|
+              module M {-\# DEPRECATED "old" \#-} where
+                     ^
+              value = 1
+              (<|) x _ = x
+              data Rec = Rec { field :: Int }
+              class Cls a where
+                method :: a -> Int
+              type Syn = Int
+              pattern Pat a = a
+              pattern PatRec {patField} = Just patField
+              (left, right) = (2, 3)
+              foreign import ccall "sin" c_sin :: Double -> Double
+            |]
+            [__i|
+              module M {-\# DEPRECATED "old" \#-} (value, (<|), Rec (..), Cls (..), Syn, pattern Pat, pattern PatRec, patField, left, right, c_sin) where
+              value = 1
+              (<|) x _ = x
+              data Rec = Rec { field :: Int }
+              class Cls a where
+                method :: a -> Int
+              type Syn = Int
+              pattern Pat a = a
+              pattern PatRec {patField} = Just patField
+              (left, right) = (2, 3)
+              foreign import ccall "sin" c_sin :: Double -> Double
+            |]
+        , editCase "explicit list gains the missing symbols" "Export all symbols"
+            [__i|
+              module M (foo) where
+                     ^
+              foo = 1
+              (<|) x _ = x
+              type (:<>) = ()
+              type family (:+:)
+              data (:<) = Mk
+              pattern Pat a = (a, a)
+              class Cls a where
+                method :: a -> Int
+            |]
+            [__i|
+              module M (foo, (<|), (:<>), type (:+:), type (:<) (..), pattern Pat, Cls (..)) where
+              foo = 1
+              (<|) x _ = x
+              type (:<>) = ()
+              type family (:+:)
+              data (:<) = Mk
+              pattern Pat a = (a, a)
+              class Cls a where
+                method :: a -> Int
+            |]
+        ]
+
     , testGroup "offered actions"
         [ testGroup "on a declaration"
             [ offersCase "exported value" ["Unexport `foo`"]
@@ -675,6 +730,46 @@ main = defaultTestRunner $ testGroup "Export"
                   module M (T) where
                   data T = T
                            ^
+                |]
+            ]
+
+        , testGroup "on the module header"
+            [ offersCase "every symbol is exported" []
+                [__i|
+                  module M (foo) where
+                         ^
+                  foo = 1
+                |]
+            , offersCase "explicit list with CPP" []
+                [__i|
+                  {-\# LANGUAGE CPP \#-}
+                  module M
+                         ^
+                    ( foo
+                  \#ifdef EXAMPLE_FLAG
+                    , flagged
+                  \#endif
+                    ) where
+                  foo = 1
+                  flagged = 2
+                |]
+            , offersCase "implicit module with CPP" []
+                [__i|
+                  {-\# LANGUAGE CPP \#-}
+                  module M where
+                         ^
+                  foo = 1
+                  \#ifndef EXAMPLE_FLAG
+                  active = 2
+                  \#endif
+                |]
+            , offersCase "implicit module with a data instance" []
+                [__i|
+                  module M where
+                         ^
+                  foo = 1
+                  data family Fam a
+                  data instance Fam Int = FamInt
                 |]
             ]
         ]
