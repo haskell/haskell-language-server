@@ -20,3 +20,8 @@ alsoIncluded = 3
 thirdIncluded = 4
 flagged = 5
 extra = 6
+
+#ifndef EXAMPLE_FLAG
+active :: Int
+active = 7
+#endif
