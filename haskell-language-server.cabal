@@ -1959,6 +1959,7 @@ library hls-exactprint-utils
   hs-source-dirs:     hls-exactprint-utils/src
   build-depends:
     , ghc
+    , ghc-boot-th
     , ghc-exactprint
     , ghcide          == 2.15.0.0
     , lens
@@ -1994,7 +1995,6 @@ library hls-export-plugin
   build-depends:
     , containers
     , ghc
-    , ghc-boot-th
     , ghc-exactprint
     , ghcide          == 2.15.0.0
     , haskell-language-server:hls-exactprint-utils
@@ -2004,10 +2004,14 @@ library hls-export-plugin
     , stm
     , text
     , text-rope
+    , transformers
   default-extensions:
     , DataKinds
     , LambdaCase
+    , NoFieldSelectors
+    , OverloadedRecordDot
     , OverloadedStrings
+    , RecordWildCards
 
 test-suite hls-export-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
