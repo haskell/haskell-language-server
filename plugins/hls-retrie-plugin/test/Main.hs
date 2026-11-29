@@ -46,6 +46,7 @@ inlineThisTests =
       , testProvider "where binder" ["NestedWhere"] 5 4 ["Inline e"]
       , testProvider "let binder" ["NestedLet"] 4 6 ["Inline e"]
       , testProvider "operator" ["Operator"] 4 8 ["Inline */"]
+      , testProvider "use inside a section" ["Section"] 6 11 ["Inline e"]
       , testProvider "rule" ["RuleMaybeNothing"] 2 11 ["Apply rule maybe/nothing forward", "Apply rule maybe/nothing backwards"]
       , testProvider "type synonym" ["TypeSyn"] 2 5 ["Unfold UserId", "Fold UserId"]
       , testProvider "multi clause lhs" ["MultiClause"] 3 0 []
