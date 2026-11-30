@@ -9,60 +9,59 @@
 
 module Ide.Plugin.Rename (descriptor, Log) where
 
-import           Control.Applicative                   ((<|>))
-import           Control.Lens                          ((^.))
+import           Control.Applicative               ((<|>))
+import           Control.Lens                      ((^.))
 import           Control.Monad
-import           Control.Monad.Except                  (ExceptT, throwError)
-import           Control.Monad.IO.Class                (MonadIO, liftIO)
-import           Control.Monad.Trans.Class             (lift)
-import           Control.Monad.Trans.Except            (mapExceptT)
-import           Data.Either                           (rights)
-import           Data.Foldable                         (fold, minimumBy)
-import           Data.Functor.Identity                 (Identity, runIdentity)
+import           Control.Monad.Except              (ExceptT, throwError)
+import           Control.Monad.IO.Class            (MonadIO, liftIO)
+import           Control.Monad.Trans.Class         (lift)
+import           Control.Monad.Trans.Except        (mapExceptT)
+import           Data.Either                       (rights)
+import           Data.Foldable                     (fold, minimumBy)
+import           Data.Functor.Identity             (Identity, runIdentity)
 import           Data.Generics
 import           Data.Hashable
-import           Data.HashSet                          (HashSet)
-import qualified Data.HashSet                          as HS
-import qualified Data.List                             as List
-import           Data.List.NonEmpty                    (NonEmpty ((:|)),
-                                                        groupAllWith)
-import qualified Data.List.NonEmpty                    as NE
-import qualified Data.Map                              as M
-import qualified Data.Map.Strict                       as Map
+import           Data.HashSet                      (HashSet)
+import qualified Data.HashSet                      as HS
+import qualified Data.List                         as List
+import           Data.List.NonEmpty                (NonEmpty ((:|)),
+                                                    groupAllWith)
+import qualified Data.List.NonEmpty                as NE
+import qualified Data.Map                          as M
+import qualified Data.Map.Strict                   as Map
 import           Data.Maybe
 import           Data.Mod.Word
-import           Data.Ord                              (comparing)
-import qualified Data.Text                             as T
-import           Development.IDE.Core.FileStore        (getVersionedTextDoc)
+import           Data.Ord                          (comparing)
+import qualified Data.Text                         as T
+import           Development.IDE.Core.FileStore    (getVersionedTextDoc)
 import           Development.IDE.Core.PluginUtils
-import           Development.IDE.Core.Rules            (usePropertyAction)
+import           Development.IDE.Core.Rules        (usePropertyAction)
 import           Development.IDE.Core.RuleTypes
-import           Development.IDE.Core.Service          hiding (Log)
-import           Development.IDE.Core.Shake            hiding (Log)
+import           Development.IDE.Core.Service      hiding (Log)
+import           Development.IDE.Core.Shake        hiding (Log)
 import           Development.IDE.GHC.Compat
 import           Development.IDE.GHC.Error
-import           Development.IDE.GHC.ExactPrint        hiding (Log)
-import qualified Development.IDE.GHC.ExactPrint        as E
+import           Development.IDE.GHC.ExactPrint    hiding (Log)
+import qualified Development.IDE.GHC.ExactPrint    as E
 import           Development.IDE.Plugin.CodeAction
 import           Development.IDE.Spans.AtPoint
-import           Development.IDE.Types.HscEnvEq        (HscEnvEq (hscEnv))
+import           Development.IDE.Types.HscEnvEq    (HscEnvEq (hscEnv))
 import           Development.IDE.Types.Location
-import           GHC.Iface.Ext.Types                   (HieAST (..),
-                                                        HieASTs (..),
-                                                        NodeOrigin (..),
-                                                        SourcedNodeInfo (..))
-import           GHC.Iface.Ext.Utils                   (generateReferencesMap)
-import           HieDb                                 ((:.) (..))
+import           GHC.Iface.Ext.Types               (HieAST (..), HieASTs (..),
+                                                    NodeOrigin (..),
+                                                    SourcedNodeInfo (..))
+import           GHC.Iface.Ext.Utils               (generateReferencesMap)
+import           HieDb                             ((:.) (..))
 import           HieDb.Query
-import           HieDb.Types                           (RefRow (refIsGenerated))
+import           HieDb.Types                       (RefRow (refIsGenerated))
 import           Ide.Logger
 import           Ide.Plugin.Error
 import           Ide.Plugin.Properties
-import qualified Ide.Plugin.Rename.Module              as ModuleRename
-import qualified Ide.Plugin.Rename.ModuleName          as ModuleName
+import qualified Ide.Plugin.Rename.Module          as ModuleRename
+import qualified Ide.Plugin.Rename.ModuleName      as ModuleName
 import           Ide.PluginUtils
 import           Ide.Types
-import qualified Language.LSP.Protocol.Lens            as L
+import qualified Language.LSP.Protocol.Lens        as L
 import           Language.LSP.Protocol.Message
 import           Language.LSP.Protocol.Types
 
@@ -338,7 +337,7 @@ innermostRecordAt loc ps =
     isRecordExpr _                 = False
     isRecordPat :: LPat GhcPs -> Bool
     isRecordPat (L _ ConPat{pat_args = RecCon{}}) = True
-    isRecordPat _                                  = False
+    isRecordPat _                                 = False
     isInside inner outer = fromMaybe False $
         subRange <$> srcSpanToRange inner <*> srcSpanToRange outer
 
