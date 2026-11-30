@@ -18,6 +18,7 @@ import           Control.Monad.Trans.Class             (lift)
 import           Control.Monad.Trans.Except            (mapExceptT)
 import           Data.Either                           (rights)
 import           Data.Foldable                         (fold, minimumBy)
+import           Data.Functor.Identity                 (Identity, runIdentity)
 import           Data.Generics
 import           Data.Hashable
 import           Data.HashSet                          (HashSet)
@@ -39,7 +40,6 @@ import           Development.IDE.Core.RuleTypes
 import           Development.IDE.Core.Service          hiding (Log)
 import           Development.IDE.Core.Shake            hiding (Log)
 import           Development.IDE.GHC.Compat
-import           Development.IDE.GHC.Compat.ExactPrint
 import           Development.IDE.GHC.Error
 import           Development.IDE.GHC.ExactPrint        hiding (Log)
 import qualified Development.IDE.GHC.ExactPrint        as E
@@ -155,12 +155,16 @@ renameProvider state pluginId (RenameParams _prog (TextDocumentIdentifier uri) p
         indirect references through punned names. To find the transitive closure, we do a pass of
         the direct references to find the references for any punned names.
         See the `IndirectPuns` test for an example. -}
-    indirectOldNames <- concat . filter ((>1) . length) <$>
-        mapM (uncurry (getNamesAtPos state) <=< locToFilePos) directRefs
-    let oldNames = filter matchesDirect indirectOldNames ++ directOldNames
-           where
-             matchesDirect n = occNameFS (nameOccName n) `elem` directFS
-             directFS = map (occNameFS . nameOccName) directOldNames
+    namesAtRefs <- filter ((>1) . length . snd) <$>
+        mapM (\ref -> (ref,) <$> (uncurry (getNamesAtPos state) <=< locToFilePos) ref) directRefs
+    let indirectOldNames = concatMap snd namesAtRefs
+        -- See Note [Renaming variables bound by puns and wildcards]
+        renamingLocalVariable = all isInternalName directOldNames
+        isSharedField n = renamingLocalVariable && isExternalName n && matchesDirect n
+        sharedFields = [(ref, nameOccName n) | (ref, names) <- namesAtRefs, n <- names, isSharedField n]
+        oldNames = filter (\n -> matchesDirect n && not (isSharedField n)) indirectOldNames ++ directOldNames
+        matchesDirect n = occNameFS (nameOccName n) `elem` directFS
+        directFS = map (occNameFS . nameOccName) directOldNames
 
     case oldNames of
         -- There were no Names at given position (e.g. rename triggered within a comment or on a keyword)
@@ -175,10 +179,13 @@ renameProvider state pluginId (RenameParams _prog (TextDocumentIdentifier uri) p
 
             -- Perform rename
             let newName = mkTcOcc $ T.unpack newNameText
-                filesRefs = collectWith locToUri refs
+                -- The names at shared field locations are replaced by 'recordFieldsGraft'
+                filesRefs = collectWith locToUri (refs `HS.difference` HS.fromList (map fst sharedFields))
                 getFileEdit (uri, locations) = do
                     verTxtDocId <- liftIO $ runAction "rename: getVersionedTextDoc" state $ getVersionedTextDoc (TextDocumentIdentifier uri)
-                    getSrcEdit state verTxtDocId (replaceRefs newName locations)
+                    getSrcEdit state verTxtDocId $
+                        Graft (\_ ps -> pure $ replaceRefs newName locations ps)
+                        <> recordFieldsGraft newName sharedFields
             fileEdits <- mapM getFileEdit filesRefs
             pure $ InL $ fold fileEdits
 
@@ -204,21 +211,21 @@ failWhenImportOrExport state nfp refLocs names = do
 ---------------------------------------------------------------------------------------------------
 -- Source renaming
 
--- | Apply a function to a `ParsedSource` for a given `Uri` to compute a `WorkspaceEdit`.
+-- | Apply a `Graft` to the `ParsedSource` for a given `Uri` to compute a `WorkspaceEdit`.
 getSrcEdit ::
     IdeState ->
     VersionedTextDocumentIdentifier ->
-    (ParsedSource -> ParsedSource) ->
+    Graft (ExceptStringT Identity) ParsedSource ->
     ExceptT PluginError (HandlerM config) WorkspaceEdit
-getSrcEdit state verTxtDocId updatePs = do
+getSrcEdit state verTxtDocId graft = do
     ccs <- lift pluginGetClientCapabilities
     nfp <- getNormalizedFilePathE (verTxtDocId ^. L.uri)
     annAst <- runActionE "Rename.GetAnnotatedParsedSource" state
         (useE GetAnnotatedParsedSource nfp)
-    let ps = annAst
-        src = T.pack $ exactPrint ps
-        res = T.pack $ exactPrint (updatePs ps)
-    pure $ diffText ccs (verTxtDocId, src) res IncludeDeletions
+    dflags <- ms_hspp_opts . msrModSummary <$> runActionE "Rename.GetModSummaryWithoutTimestamps" state
+        (useE GetModSummaryWithoutTimestamps nfp)
+    either (throwError . PluginInternalError . T.pack) pure $
+        runIdentity $ transformM dflags ccs verTxtDocId graft annAst
 
 -- | Replace names at every given `Location` (in a given `ParsedSource`) with a given new name.
 replaceRefs ::
@@ -244,8 +251,102 @@ replaceRefs newName refs = everywhere $
         replace (Qual modName _) = Qual modName newName
         replace _                = Unqual newName
 
+        -- Names without a location, like the variable of a pun, are not references
         isRef :: SrcSpan -> Bool
-        isRef = (`HS.member` refs) . unsafeSrcSpanToLoc
+        isRef srcSpan = case srcSpanToLocation srcSpan of
+            Just loc -> loc `HS.member` refs
+            Nothing  -> False
+
+{- Note [Renaming variables bound by puns and wildcards]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+With `NamedFieldPuns` and `RecordWildCards`, a local variable and a record field share a
+location: the pun `foo` in `MkFoo {foo}`, or the `..` in `MkFoo {..}`. When the field is renamed,
+the variable is renamed with it (see the `IndirectPuns` test). But when the variable is renamed,
+the field has to keep its name, so instead the record is rewritten to name the field explicitly:
+`MkFoo {foo = bar}` and `MkFoo {foo = bar, ..}`.
+-}
+
+-- | Rewrite the records that bind or use a renamed local variable through a pun or a wildcard,
+-- so that they name the field explicitly. Each location is that of a pun or a @..@, together
+-- with the name of the field there.
+--
+-- See Note [Renaming variables bound by puns and wildcards]
+recordFieldsGraft :: OccName -> [(Location, OccName)] -> Graft (ExceptStringT Identity) ParsedSource
+recordFieldsGraft newName = foldMap rewriteAt
+  where
+    rewriteAt (loc, field) = Graft $ \dflags ps ->
+        case innermostRecordAt loc ps of
+            Just (RecordExpr recSpan) ->
+                runGraft (graftExprWithM recSpan (rewriteExpr dflags loc field)) dflags ps
+            Just (RecordPat recSpan) ->
+                runGraft (graftWithM recSpan (rewritePat dflags loc field)) dflags ps
+            Nothing -> pure ps
+
+    rewriteExpr dflags loc field (L l e@RecordCon{rcon_flds = flds}) = do
+        newField <- case parseAST @AnnListItem @(HsExpr GhcPs) dflags "rename" (fieldBindText field) of
+            Right (L _ RecordCon{rcon_flds = HsRecFields{rec_flds = [f]}}) -> pure f
+            _ -> fail "Rename: could not build a record field"
+        pure $ (\flds' -> L l e{rcon_flds = flds'}) <$> nameFieldExplicitly loc newField flds
+    rewriteExpr _ _ _ _ = pure Nothing
+
+    rewritePat dflags loc field (L l p@ConPat{pat_args = RecCon flds}) = do
+        newField <- case parseAST @AnnListItem @(Pat GhcPs) dflags "rename" (fieldBindText field) of
+            Right (L _ ConPat{pat_args = RecCon HsRecFields{rec_flds = [f]}}) -> pure f
+            _ -> fail "Rename: could not build a record field"
+        pure $ (\flds' -> L l p{pat_args = RecCon flds'}) <$> nameFieldExplicitly loc newField flds
+    rewritePat _ _ _ _ = pure Nothing
+
+    -- A record with the single field @field = newName@, parsed to get a field binding
+    fieldBindText field = "X {" <> prefixOcc field <> " = " <> prefixOcc newName <> "}"
+    prefixOcc occ
+        | isSymOcc occ = "(" <> occNameString occ <> ")"
+        | otherwise    = occNameString occ
+
+-- | Replace the pun at the given location with the given field binding, or if there is no pun
+-- there, add the field binding before the @..@.
+nameFieldExplicitly ::
+    Location ->
+    LHsRecField GhcPs arg ->
+    HsRecFields GhcPs arg ->
+    Maybe (HsRecFields GhcPs arg)
+nameFieldExplicitly loc newField flds
+    | any isPunHere (rec_flds flds) = Just flds{rec_flds = map replacePun (rec_flds flds)}
+    | isJust (rec_dotdot flds) =
+        let flds' = rec_flds flds ++ [newField]
+            -- The fields before the `..`, which are the ones that get printed
+            dotdot = RecFieldsDotDot (length flds')
+        in Just flds{rec_flds = flds', rec_dotdot = fmap (const dotdot) <$> rec_dotdot flds}
+    | otherwise = Nothing
+  where
+    isPunHere (L l f) = hfbPun f && locA l `spanContains` loc
+    replacePun fld
+        | isPunHere fld = newField
+        | otherwise     = fld
+
+data RecordNode = RecordExpr SrcSpan | RecordPat SrcSpan
+
+-- | The innermost record construction or record pattern that contains the given location.
+innermostRecordAt :: Location -> ParsedSource -> Maybe RecordNode
+innermostRecordAt loc ps =
+    fmap fst $ List.find (\(_, s) -> all (s `isInside`) (map snd candidates)) candidates
+  where
+    candidates = filter ((`spanContains` loc) . snd) $
+        [ (RecordExpr (locA l), locA l) | L l RecordCon{} <- listify isRecordExpr ps ]
+        ++ [ (RecordPat (locA l), locA l) | L l ConPat{pat_args = RecCon{}} <- listify isRecordPat ps ]
+    isRecordExpr :: LHsExpr GhcPs -> Bool
+    isRecordExpr (L _ RecordCon{}) = True
+    isRecordExpr _                 = False
+    isRecordPat :: LPat GhcPs -> Bool
+    isRecordPat (L _ ConPat{pat_args = RecCon{}}) = True
+    isRecordPat _                                  = False
+    isInside inner outer = fromMaybe False $
+        subRange <$> srcSpanToRange inner <*> srcSpanToRange outer
+
+-- | Whether a 'SrcSpan' contains a 'Location'.
+spanContains :: SrcSpan -> Location -> Bool
+spanContains srcSpan (Location uri range) = case srcSpanToLocation srcSpan of
+    Just (Location uri' range') -> uri == uri' && range `subRange` range'
+    Nothing                     -> False
 
 ---------------------------------------------------------------------------------------------------
 -- Reference finding
