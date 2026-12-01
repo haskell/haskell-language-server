@@ -189,7 +189,7 @@ renameProvider state pluginId (RenameParams _prog (TextDocumentIdentifier uri) p
         renamingLocalVariable = all isInternalName directOldNames
         isSharedField n = renamingLocalVariable && isExternalName n && matchesDirect n
         sharedFields = [(ref, nameOccName n) | (ref, names) <- namesAtRefs, n <- names, isSharedField n]
-        oldNames = filter (\n -> matchesDirect n && not (isSharedField n)) indirectOldNames ++ directOldNames
+        oldNames = filter (not . isSharedField) (filter matchesDirect indirectOldNames) ++ directOldNames
         matchesDirect n = occNameFS (nameOccName n) `elem` directFS
         directFS = map (occNameFS . nameOccName) directOldNames
 
