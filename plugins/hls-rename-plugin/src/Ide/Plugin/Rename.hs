@@ -277,11 +277,8 @@ replaceRefs newName refs = everywhere $
         replace (Qual modName _) = Qual modName newName
         replace _                = Unqual newName
 
-        -- Names without a location, like the variable of a pun, are not references
         isRef :: SrcSpan -> Bool
-        isRef srcSpan = case srcSpanToLocation srcSpan of
-            Just loc -> loc `HS.member` refs
-            Nothing  -> False
+        isRef = (`HS.member` refs) . unsafeSrcSpanToLoc
 
 {- Note [Renaming variables bound by puns and wildcards]
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
