@@ -117,6 +117,10 @@ renameTests = testGroup "Identifier"
         rename doc (Position 5 8) "bar"
     , goldenWithRename "Record wildcard pattern variable" "RecordWildcardPatternVariable" $ \doc ->
         rename doc (Position 5 20) "bar"
+    , goldenWithRename "Record wildcard keeps layout" "RecordWildcardLayout" $ \doc ->
+        rename doc (Position 5 8) "quux"
+    , goldenWithRename "Record update pun" "RecordUpdatePun" $ \doc ->
+        rename doc (Position 7 9) "bleh"
     , goldenWithRename "Shadowed name" "ShadowedName" $ \doc ->
         rename doc (Position 1 1) "baz"
     , goldenWithRename "Typeclass" "Typeclass" $ \doc ->

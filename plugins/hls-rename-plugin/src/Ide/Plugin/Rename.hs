@@ -9,65 +9,87 @@
 
 module Ide.Plugin.Rename (descriptor, Log) where
 
-import           Control.Applicative                   ((<|>))
-import           Control.Lens                          ((^.))
+import           Control.Applicative                       ((<|>))
+import           Control.Lens                              ((^.))
 import           Control.Monad
-import           Control.Monad.Except                  (ExceptT, throwError)
-import           Control.Monad.IO.Class                (MonadIO, liftIO)
-import           Control.Monad.Trans.Class             (lift)
-import           Control.Monad.Trans.Except            (mapExceptT)
-import           Data.Either                           (rights)
-import           Data.Foldable                         (fold, minimumBy)
-import           Data.Functor.Identity                 (Identity, runIdentity)
+import           Control.Monad.Except                      (ExceptT, throwError)
+import           Control.Monad.IO.Class                    (MonadIO, liftIO)
+import           Control.Monad.Trans.Class                 (lift)
+import           Control.Monad.Trans.Except                (mapExceptT)
+import           Data.Either                               (rights)
+import           Data.Foldable                             (fold, minimumBy)
 import           Data.Generics
 import           Data.Hashable
-import           Data.HashSet                          (HashSet)
-import qualified Data.HashSet                          as HS
-import qualified Data.List                             as List
-import           Data.List.NonEmpty                    (NonEmpty ((:|)),
-                                                        groupAllWith)
-import qualified Data.List.NonEmpty                    as NE
-import qualified Data.Map                              as M
-import qualified Data.Map.Strict                       as Map
+import           Data.HashSet                              (HashSet)
+import qualified Data.HashSet                              as HS
+import qualified Data.List                                 as List
+import           Data.List.NonEmpty                        (NonEmpty ((:|)),
+                                                            groupAllWith)
+import qualified Data.List.NonEmpty                        as NE
+import qualified Data.Map                                  as M
+import qualified Data.Map.Strict                           as Map
 import           Data.Maybe
 import           Data.Mod.Word
-import           Data.Ord                              (comparing)
-import qualified Data.Text                             as T
-import           Development.IDE.Core.FileStore        (getVersionedTextDoc)
+import           Data.Ord                                  (comparing)
+import qualified Data.Text                                 as T
+import           Development.IDE.Core.FileStore            (getVersionedTextDoc)
 import           Development.IDE.Core.PluginUtils
-import           Development.IDE.Core.Rules            (usePropertyAction)
+import           Development.IDE.Core.Rules                (usePropertyAction)
 import           Development.IDE.Core.RuleTypes
-import           Development.IDE.Core.Service          hiding (Log)
-import           Development.IDE.Core.Shake            hiding (Log)
+import           Development.IDE.Core.Service              hiding (Log)
+import           Development.IDE.Core.Shake                hiding (Log)
 import           Development.IDE.GHC.Compat
-#if !MIN_VERSION_ghc(9,9,0)
-import           Development.IDE.GHC.Compat.ExactPrint (getEntryDP, setEntryDP)
-#endif
-import           Development.IDE.GHC.Compat.ExactPrint (hoistTransform)
+import           Development.IDE.GHC.Compat.ExactPrint     hiding
+                                                           (noAnnSrcSpanDP,
+                                                            noAnnSrcSpanDP1)
 import           Development.IDE.GHC.Error
-import           Development.IDE.GHC.ExactPrint        hiding (Log)
-import qualified Development.IDE.GHC.ExactPrint        as E
+import           Development.IDE.GHC.ExactPrint            hiding (Log)
+import qualified Development.IDE.GHC.ExactPrint            as E
+import           Development.IDE.GHC.ExactPrint.Annotation (epl, noAnnSrcSpanDP,
+                                                            noAnnSrcSpanDP1,
+                                                            parenthesizeName)
+#if !MIN_VERSION_ghc(9,9,0)
+import           Development.IDE.GHC.ExactPrint.Annotation (anchorDP)
+#endif
 import           Development.IDE.Plugin.CodeAction
 import           Development.IDE.Spans.AtPoint
-import           Development.IDE.Types.HscEnvEq        (HscEnvEq (hscEnv))
+import           Development.IDE.Types.HscEnvEq            (HscEnvEq (hscEnv))
 import           Development.IDE.Types.Location
-import           Generics.SYB.GHC                      (everywhereM')
-import           GHC.Iface.Ext.Types                   (HieAST (..),
-                                                        HieASTs (..),
-                                                        NodeOrigin (..),
-                                                        SourcedNodeInfo (..))
-import           GHC.Iface.Ext.Utils                   (generateReferencesMap)
-import           HieDb                                 ((:.) (..))
+import           GHC                                       (DeltaPos (..),
+                                                            EpAnn (..),
+                                                            LocatedN,
+                                                            SrcSpanAnnA,
+                                                            emptyComments,
+                                                            noAnn)
+#if MIN_VERSION_ghc(9,11,0)
+import           GHC                                       (EpToken (..))
+#else
+import           GHC                                       (AddEpAnn (..))
+#endif
+#if MIN_VERSION_ghc(9,9,0)
+import           GHC                                       (EpaLocation)
+#else
+import           GHC                                       (NoEpAnns (..),
+                                                            SrcSpanAnn' (..),
+                                                            spanAsAnchor)
+import           GHC.Types.SrcLoc                          (generatedSrcSpan)
+#endif
+import           GHC.Iface.Ext.Types                       (HieAST (..),
+                                                            HieASTs (..),
+                                                            NodeOrigin (..),
+                                                            SourcedNodeInfo (..))
+import           GHC.Iface.Ext.Utils                       (generateReferencesMap)
+import           HieDb                                     ((:.) (..))
 import           HieDb.Query
-import           HieDb.Types                           (RefRow (refIsGenerated))
+import           HieDb.Types                               (RefRow (refIsGenerated))
 import           Ide.Logger
 import           Ide.Plugin.Error
 import           Ide.Plugin.Properties
-import qualified Ide.Plugin.Rename.Module              as ModuleRename
-import qualified Ide.Plugin.Rename.ModuleName          as ModuleName
+import qualified Ide.Plugin.Rename.Module                  as ModuleRename
+import qualified Ide.Plugin.Rename.ModuleName              as ModuleName
 import           Ide.PluginUtils
 import           Ide.Types
-import qualified Language.LSP.Protocol.Lens            as L
+import qualified Language.LSP.Protocol.Lens                as L
 import           Language.LSP.Protocol.Message
 import           Language.LSP.Protocol.Types
 
@@ -184,13 +206,12 @@ renameProvider state pluginId (RenameParams _prog (TextDocumentIdentifier uri) p
 
             -- Perform rename
             let newName = mkTcOcc $ T.unpack newNameText
-                -- The names at shared field locations are replaced by 'recordFieldsGraft'
+                -- The fields at shared locations keep their names, see 'nameFieldsExplicitly'
                 filesRefs = collectWith locToUri (refs `HS.difference` HS.fromList (map fst sharedFields))
                 getFileEdit (uri, locations) = do
                     verTxtDocId <- liftIO $ runAction "rename: getVersionedTextDoc" state $ getVersionedTextDoc (TextDocumentIdentifier uri)
                     getSrcEdit state verTxtDocId $
-                        Graft (\_ ps -> pure $ replaceRefs newName locations ps)
-                        <> recordFieldsGraft newName sharedFields
+                        nameFieldsExplicitly newName sharedFields . replaceRefs newName locations
             fileEdits <- mapM getFileEdit filesRefs
             pure $ InL $ fold fileEdits
 
@@ -216,21 +237,21 @@ failWhenImportOrExport state nfp refLocs names = do
 ---------------------------------------------------------------------------------------------------
 -- Source renaming
 
--- | Apply a `Graft` to the `ParsedSource` for a given `Uri` to compute a `WorkspaceEdit`.
+-- | Apply a function to a `ParsedSource` for a given `Uri` to compute a `WorkspaceEdit`.
 getSrcEdit ::
     IdeState ->
     VersionedTextDocumentIdentifier ->
-    Graft (ExceptStringT Identity) ParsedSource ->
+    (ParsedSource -> ParsedSource) ->
     ExceptT PluginError (HandlerM config) WorkspaceEdit
-getSrcEdit state verTxtDocId graft = do
+getSrcEdit state verTxtDocId updatePs = do
     ccs <- lift pluginGetClientCapabilities
     nfp <- getNormalizedFilePathE (verTxtDocId ^. L.uri)
     annAst <- runActionE "Rename.GetAnnotatedParsedSource" state
         (useE GetAnnotatedParsedSource nfp)
-    dflags <- ms_hspp_opts . msrModSummary <$> runActionE "Rename.GetModSummaryWithoutTimestamps" state
-        (useE GetModSummaryWithoutTimestamps nfp)
-    either (throwError . PluginInternalError . T.pack) pure $
-        runIdentity $ transformM dflags ccs verTxtDocId graft annAst
+    let ps = annAst
+        src = T.pack $ exactPrint ps
+        res = T.pack $ exactPrint (updatePs ps)
+    pure $ diffText ccs (verTxtDocId, src) res IncludeDeletions
 
 -- | Replace names at every given `Location` (in a given `ParsedSource`) with a given new name.
 replaceRefs ::
@@ -269,6 +290,20 @@ location: the pun `foo` in `MkFoo {foo}`, or the `..` in `MkFoo {..}`. When the 
 the variable is renamed with it (see the `IndirectPuns` test). But when the variable is renamed,
 the field has to keep its name, so instead the record is rewritten to name the field explicitly:
 `MkFoo {foo = bar}` and `MkFoo {foo = bar, ..}`.
+
+The record is changed in place, so that exactprint prints the rest of it as it was, with its
+layout and comments. A pun becomes a field binding. For a wildcard, a new field binding is put
+where the `..` was, and the `..` goes one space after it. Moving the `..` needs some care,
+because exactprint prints a token that has a source span at the same distance from the
+previous token as in the source:
+
+* From GHC 9.10, all tokens keep their source spans, so the tokens after the `..` would no
+  longer fit. So the record is first made relative with `makeDeltaAst`, except for the start
+  of the record itself.
+
+* Before GHC 9.10, the parsed source is relative already, except for the `..`. The new field
+  binding takes the span of the `..`, and exactprint counts the new name and the comma from
+  the start of that span, so the `..` gets a span one space after them.
 -}
 
 -- | Rewrite the records that bind or use a renamed local variable through a pun or a wildcard,
@@ -276,99 +311,164 @@ the field has to keep its name, so instead the record is rewritten to name the f
 -- with the name of the field there.
 --
 -- See Note [Renaming variables bound by puns and wildcards]
-recordFieldsGraft :: OccName -> [(Location, OccName)] -> Graft (ExceptStringT Identity) ParsedSource
-recordFieldsGraft newName = foldMap rewriteAt
-  where
-    rewriteAt (loc, field) = Graft $ \dflags ps ->
-        case innermostRecordAt loc ps of
-            Just (RecordExpr recSpan) ->
-                runGraft (graftExprWithM recSpan (rewriteExpr dflags loc field)) dflags ps
-            Just (RecordPat recSpan) ->
-                runGraft (graftPatWithM recSpan (rewritePat dflags loc field)) dflags ps
-            Nothing -> pure ps
-
-    rewriteExpr dflags loc field (L l e@RecordCon{rcon_flds = flds}) = do
-        newField <- case parseAST @AnnListItem @(HsExpr GhcPs) dflags "rename" (fieldBindText field) of
-            Right (L _ RecordCon{rcon_flds = HsRecFields{rec_flds = [f]}}) -> pure f
-            _ -> fail "Rename: could not build a record field"
-        pure $ (\flds' -> L l e{rcon_flds = flds'}) <$> nameFieldExplicitly loc newField flds
-    rewriteExpr _ _ _ _ = pure Nothing
-
-    rewritePat dflags loc field (L l p@ConPat{pat_args = RecCon flds}) = do
-        newField <- case parseAST @AnnListItem @(Pat GhcPs) dflags "rename" (fieldBindText field) of
-            Right (L _ ConPat{pat_args = RecCon HsRecFields{rec_flds = [f]}}) -> pure f
-            _ -> fail "Rename: could not build a record field"
-        pure $ (\flds' -> L l p{pat_args = RecCon flds'}) <$> nameFieldExplicitly loc newField flds
-    rewritePat _ _ _ _ = pure Nothing
-
-    -- A record with the single field @field = newName@, parsed to get a field binding
-    fieldBindText field = "X {" <> prefixOcc field <> " = " <> prefixOcc newName <> "}"
-    prefixOcc occ
-        | isSymOcc occ = "(" <> occNameString occ <> ")"
-        | otherwise    = occNameString occ
-
--- | Replace the pun at the given location with the given field binding, or if there is no pun
--- there, add the field binding before the @..@.
-nameFieldExplicitly ::
-    Location ->
-    LHsRecField GhcPs arg ->
-    HsRecFields GhcPs arg ->
-    Maybe (HsRecFields GhcPs arg)
-nameFieldExplicitly loc newField flds
-    | any isPunHere (rec_flds flds) = Just flds{rec_flds = map replacePun (rec_flds flds)}
-    | isJust (rec_dotdot flds) =
-        let flds' = rec_flds flds ++ [newField]
-            -- The fields before the `..`, which are the ones that get printed
-            dotdot = RecFieldsDotDot (length flds')
-        in Just flds{rec_flds = flds', rec_dotdot = fmap (const dotdot) <$> rec_dotdot flds}
-    | otherwise = Nothing
-  where
-    isPunHere (L l f) = hfbPun f && locA l `spanContains` loc
-    replacePun fld
-        | isPunHere fld = newField
-        | otherwise     = fld
-
--- | Like 'graftWithM' for patterns, but keeps the space before the pattern. Before GHC 9.10,
--- 'graftWithM' puts the new pattern right after the previous token, so that
--- @getFoo MkFoo {..}@ would become @getFooMkFoo {foo = bar, ..}@.
-graftPatWithM ::
-    SrcSpan ->
-    (LPat GhcPs -> TransformT (ExceptStringT Identity) (Maybe (LPat GhcPs))) ->
-    Graft (ExceptStringT Identity) ParsedSource
-graftPatWithM dst trans = Graft $ \dflags -> everywhereM' (mkM (graftPat dflags))
-  where
-    graftPat :: DynFlags -> LPat GhcPs -> TransformT (ExceptStringT Identity) (LPat GhcPs)
-    graftPat dflags pat@(L src _)
-        | locA src `eqSrcSpan` dst = trans pat >>= \case
-            Nothing -> pure pat
-            Just pat' -> do
-                pat'' <- hoistTransform (either fail pure) $
-                    E.annotate dflags False dst (maybeParensAST pat')
-#if MIN_VERSION_ghc(9,9,0)
-                pure pat''
-#else
-                pure $ setEntryDP pat'' (getEntryDP pat)
+nameFieldsExplicitly :: OccName -> [(Location, OccName)] -> ParsedSource -> ParsedSource
+nameFieldsExplicitly _ [] = id
+nameFieldsExplicitly newName sharedFields = everywhere $
+    mkT exprPun
+    `extT` patPun
+#if !MIN_VERSION_ghc(9,11,0)
+    `extT` updatePun
 #endif
-    graftPat _ pat = pure pat
-
-data RecordNode = RecordExpr SrcSpan | RecordPat SrcSpan
-
--- | The innermost record construction or record pattern that contains the given location.
-innermostRecordAt :: Location -> ParsedSource -> Maybe RecordNode
-innermostRecordAt loc ps =
-    fmap fst $ List.find (\(_, s) -> all (s `isInside`) (map snd candidates)) candidates
+    `extT` exprWildcard
+    `extT` patWildcard
   where
-    candidates = filter ((`spanContains` loc) . snd) $
-        [ (RecordExpr (locA l), locA l) | L l RecordCon{} <- listify isRecordExpr ps ]
-        ++ [ (RecordPat (locA l), locA l) | L l ConPat{pat_args = RecCon{}} <- listify isRecordPat ps ]
-    isRecordExpr :: LHsExpr GhcPs -> Bool
-    isRecordExpr (L _ RecordCon{}) = True
-    isRecordExpr _                 = False
-    isRecordPat :: LPat GhcPs -> Bool
-    isRecordPat (L _ ConPat{pat_args = RecCon{}}) = True
-    isRecordPat _                                 = False
-    isInside inner outer = fromMaybe False $
-        subRange <$> srcSpanToRange inner <*> srcSpanToRange outer
+    exprPun :: LHsRecField GhcPs (LHsExpr GhcPs) -> LHsRecField GhcPs (LHsExpr GhcPs)
+    exprPun = punToField (HsVar noExtField)
+    patPun :: LHsRecField GhcPs (LPat GhcPs) -> LHsRecField GhcPs (LPat GhcPs)
+    patPun = punToField (VarPat noExtField)
+#if !MIN_VERSION_ghc(9,11,0)
+    -- From GHC 9.12, the fields of a record update are 'HsRecField's, so 'exprPun' covers them
+    updatePun :: RecUpdField -> RecUpdField
+    updatePun = punToField (HsVar noExtField)
+#endif
+
+    exprWildcard :: LHsExpr GhcPs -> LHsExpr GhcPs
+    exprWildcard expr@(L _ RecordCon{rcon_flds = flds0})
+        | Just field <- wildcardField flds0
+        , L l e@RecordCon{rcon_flds = flds} <- relativeRecord expr
+        = L l e{rcon_flds = wildcardToField (HsVar noExtField) field flds}
+    exprWildcard expr = expr
+
+    patWildcard :: LPat GhcPs -> LPat GhcPs
+    patWildcard pat@(L _ ConPat{pat_args = RecCon flds0})
+        | Just field <- wildcardField flds0
+        , L l p@ConPat{pat_args = RecCon flds} <- relativeRecord pat
+        = L l p{pat_args = RecCon (wildcardToField (VarPat noExtField) field flds)}
+    patWildcard pat = pat
+
+    -- Turn the pun @field@ into @field = newName@
+    punToField ::
+        (LocatedN RdrName -> body) ->
+        LocatedA (HsFieldBind lhs (LocatedA body)) ->
+        LocatedA (HsFieldBind lhs (LocatedA body))
+    punToField mkVar (L l bind)
+        | hfbPun bind, isJust (sharedFieldAt (locA l)) =
+            L l bind
+                { hfbAnn = withEquals (hfbAnn bind)
+                , hfbRHS = L noAnnSrcSpanDP1 (mkVar (newRdrName newName))
+                , hfbPun = False
+                }
+    punToField _ fld = fld
+
+    -- The field that the @..@ of a record stands for, if it is one with the renamed variable
+    wildcardField :: HsRecFields GhcPs arg -> Maybe OccName
+    wildcardField HsRecFields{rec_dotdot = Just (L dotdotLoc _)} =
+        sharedFieldAt (dotdotSrcSpan dotdotLoc)
+    wildcardField _ = Nothing
+
+    -- Put @field = newName@ where the @..@ is, and the @..@ after it
+    wildcardToField ::
+        (LocatedN RdrName -> body) ->
+        OccName ->
+        HsRecFields GhcPs (LocatedA body) ->
+        HsRecFields GhcPs (LocatedA body)
+    wildcardToField mkVar field flds@HsRecFields{rec_flds = fields, rec_dotdot = Just (L dotdotLoc _)} =
+        let newField = L (fieldAtDotdot dotdotLoc) HsFieldBind
+                { hfbAnn = withEquals noAnn
+                , hfbLHS = newFieldOcc (newRdrName field)
+                , hfbRHS = L noAnnSrcSpanDP1 (mkVar (newRdrName newName))
+                , hfbPun = False
+                }
+            fields' = fields ++ [newField]
+            dotdot = L (dotdotAfterField newName dotdotLoc) (RecFieldsDotDot (length fields'))
+        in flds{rec_flds = fields', rec_dotdot = Just dotdot}
+    wildcardToField _ _ flds = flds
+
+    sharedFieldAt :: SrcSpan -> Maybe OccName
+    sharedFieldAt srcSpan = snd <$> List.find ((srcSpan `spanContains`) . fst) sharedFields
+
+#if MIN_VERSION_ghc(9,11,0)
+-- From GHC 9.12, the fields of a record update are 'HsRecField's
+#elif MIN_VERSION_ghc(9,7,0)
+type RecUpdField = LHsRecUpdField GhcPs GhcPs
+#else
+type RecUpdField = LHsRecUpdField GhcPs
+#endif
+
+-- | An unqualified name for a new node, printed where the node starts.
+newRdrName :: OccName -> LocatedN RdrName
+newRdrName occ = (if isSymOcc occ then parenthesizeName else id) $
+    L (noAnnSrcSpanDP (SameLine 0)) (mkRdrUnqual occ)
+
+-- | The field of a new field binding, printed where the field binding starts.
+newFieldOcc :: LocatedN RdrName -> LFieldOcc GhcPs
+#if MIN_VERSION_ghc(9,9,0)
+newFieldOcc = L (noAnnSrcSpanDP (SameLine 0)) . mkFieldOcc
+#else
+newFieldOcc = L (SrcSpanAnn (EpAnn (anchorDP (SameLine 0)) NoEpAnns emptyComments) generatedSrcSpan)
+    . mkFieldOcc
+#endif
+
+-- | Add an @=@, one space after the field, to the annotation of a field binding.
+#if MIN_VERSION_ghc(9,11,0)
+withEquals :: Maybe (EpToken "=") -> Maybe (EpToken "=")
+withEquals _ = Just (EpTok (epl 1))
+#elif MIN_VERSION_ghc(9,9,0)
+withEquals :: [AddEpAnn] -> [AddEpAnn]
+withEquals anns = anns ++ [AddEpAnn AnnEqual (epl 1)]
+#else
+withEquals :: EpAnn [AddEpAnn] -> EpAnn [AddEpAnn]
+withEquals EpAnnNotUsed = EpAnn (anchorDP (SameLine 0)) [AddEpAnn AnnEqual (epl 1)] emptyComments
+withEquals ann = (++ [AddEpAnn AnnEqual (epl 1)]) <$> ann
+#endif
+
+#if MIN_VERSION_ghc(9,9,0)
+-- | Make the inside of a record relative, keeping the record where it is.
+--
+-- See Note [Renaming variables bound by puns and wildcards]
+relativeRecord :: ExactPrint (LocatedA a) => LocatedA a -> LocatedA a
+relativeRecord record@(L l _) = case makeDeltaAst record of
+    L l' r -> L l'{entry = entry l} r
+
+dotdotSrcSpan :: EpaLocation -> SrcSpan
+dotdotSrcSpan = locA
+
+-- | The annotation of a new field binding that takes the place of the @..@, with a comma after it.
+fieldAtDotdot :: EpaLocation -> SrcSpanAnnA
+fieldAtDotdot dotdotLoc = addComma (EpAnn dotdotLoc noAnn emptyComments)
+
+-- | Where the @..@ goes after a new field binding with the given name.
+--
+-- See Note [Renaming variables bound by puns and wildcards]
+dotdotAfterField :: OccName -> EpaLocation -> EpaLocation
+dotdotAfterField _ _ = epl 1
+#else
+-- | The parsed source is relative already.
+relativeRecord :: LocatedA a -> LocatedA a
+relativeRecord = id
+
+dotdotSrcSpan :: SrcSpan -> SrcSpan
+dotdotSrcSpan = id
+
+-- | The annotation of a new field binding that takes the place of the @..@, with a comma after it.
+fieldAtDotdot :: SrcSpan -> SrcSpanAnnA
+fieldAtDotdot dotdotSpan =
+    addComma (SrcSpanAnn (EpAnn (spanAsAnchor dotdotSpan) mempty emptyComments) dotdotSpan)
+
+-- | Where the @..@ goes after a new field binding with the given name: one space after the name
+-- and the comma.
+--
+-- See Note [Renaming variables bound by puns and wildcards]
+dotdotAfterField :: OccName -> SrcSpan -> SrcSpan
+dotdotAfterField newName (RealSrcSpan dotdot bufSpan) =
+    RealSrcSpan (mkRealSrcSpan (column (shift + 1)) (column (shift + 3))) bufSpan
+  where
+    start = realSrcSpanStart dotdot
+    column n = mkRealSrcLoc (srcLocFile start) (srcLocLine start) (srcLocCol start + n)
+    -- The printed name, with parentheses for an operator, and the comma
+    shift = length (occNameString newName) + (if isSymOcc newName then 2 else 0) + 1
+dotdotAfterField _ dotdot = dotdot
+#endif
 
 -- | Whether a 'SrcSpan' contains a 'Location'.
 spanContains :: SrcSpan -> Location -> Bool
