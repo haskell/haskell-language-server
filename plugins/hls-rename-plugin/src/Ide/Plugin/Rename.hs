@@ -47,6 +47,9 @@ import           Development.IDE.Plugin.CodeAction
 import           Development.IDE.Spans.AtPoint
 import           Development.IDE.Types.HscEnvEq        (HscEnvEq (hscEnv))
 import           Development.IDE.Types.Location
+#if !MIN_VERSION_ghc(9,9,0)
+import           GHC                                   (LocatedN)
+#endif
 import           GHC.Iface.Ext.Types                   (HieAST (..),
                                                         HieASTs (..),
                                                         NodeOrigin (..),
@@ -178,7 +181,8 @@ renameProvider state pluginId (RenameParams _prog (TextDocumentIdentifier uri) p
                 filesRefs = collectWith locToUri refs
                 getFileEdit (uri, locations) = do
                     verTxtDocId <- liftIO $ runAction "rename: getVersionedTextDoc" state $ getVersionedTextDoc (TextDocumentIdentifier uri)
-                    getSrcEdit state verTxtDocId (replaceRefs newName locations)
+                    getSrcEdit state verTxtDocId $
+                        replaceRefs newName locations . moveRecordWildcards newName locations
             fileEdits <- mapM getFileEdit filesRefs
             pure $ InL $ fold fileEdits
 
@@ -246,6 +250,70 @@ replaceRefs newName refs = everywhere $
 
         isRef :: SrcSpan -> Bool
         isRef = (`HS.member` refs) . unsafeSrcSpanToLoc
+
+-- | Move the @..@ of a record by as much as a name before it gets longer when it is renamed.
+--
+-- Before GHC 9.10, exactprint prints the @..@ at its original distance from the start of the
+-- last node before it, counting what it printed from there. So when that node is a renamed name,
+-- the @..@ moves with the end of the name: to the right if the name gets shorter, and out of the
+-- output altogether if it gets longer, so that @Foo {..}@ became @FooRenamed {}@.
+--
+-- The names at the given locations are the ones that get the new name.
+moveRecordWildcards :: OccName -> HashSet Location -> ParsedSource -> ParsedSource
+#if MIN_VERSION_ghc(9,9,0)
+moveRecordWildcards _ _ = id
+#else
+moveRecordWildcards newName refs = everywhere $ mkT recordExpr `extT` recordPat
+  where
+    recordExpr :: LHsExpr GhcPs -> LHsExpr GhcPs
+    recordExpr (L l e@RecordCon{rcon_con = con, rcon_flds = flds}) =
+        L l e{rcon_flds = moveDotdot con flds}
+    recordExpr e = e
+
+    recordPat :: LPat GhcPs -> LPat GhcPs
+    recordPat (L l p@ConPat{pat_con = con, pat_args = RecCon flds}) =
+        L l p{pat_args = RecCon (moveDotdot con flds)}
+    recordPat p = p
+
+    moveDotdot :: Data arg => LocatedN RdrName -> HsRecFields GhcPs arg -> HsRecFields GhcPs arg
+    moveDotdot con flds@HsRecFields{rec_dotdot = Just (L (RealSrcSpan dotdot bufSpan) dotdotFields)}
+        | (_, Just (L l oldName)) : _ <- List.sortBy (flip (comparing fst)) (nodesBefore dotdot con flds)
+        , Just loc <- srcSpanToLocation (locA l)
+        , loc `HS.member` refs =
+            let growth = length (occNameString newName) - length (occNameString (rdrNameOcc oldName))
+                dotdot' = RealSrcSpan (moveColumns growth dotdot) bufSpan
+            in flds{rec_dotdot = Just (L dotdot' dotdotFields)}
+    moveDotdot _ flds = flds
+
+-- | Where the nodes of a record start that are before its @..@, on the same line, with the
+-- names among them. A name sorts after a node that starts at the same place, since it is the
+-- one inside.
+nodesBefore ::
+    Data arg =>
+    RealSrcSpan ->
+    LocatedN RdrName ->
+    HsRecFields GhcPs arg ->
+    [((RealSrcLoc, Bool), Maybe (LocatedN RdrName))]
+nodesBefore dotdot con HsRecFields{rec_flds = fields} =
+    filter (isBefore . fst . fst) $
+        [ ((realSrcSpanStart r, True), Just name)
+        | name@(L l _) <- con : listify (const True :: LocatedN RdrName -> Bool) fields
+        , RealSrcSpan r _ <- [locA l]
+        ]
+        ++ others (listify (const True :: LHsExpr GhcPs -> Bool) fields)
+        ++ others (listify (const True :: LPat GhcPs -> Bool) fields)
+        ++ others (listify (const True :: LHsType GhcPs -> Bool) fields)
+  where
+    others :: [LocatedA a] -> [((RealSrcLoc, Bool), Maybe (LocatedN RdrName))]
+    others nodes = [ ((realSrcSpanStart r, False), Nothing) | L l _ <- nodes, RealSrcSpan r _ <- [locA l] ]
+    isBefore start =
+        srcLocLine start == srcSpanStartLine dotdot && start < realSrcSpanStart dotdot
+
+moveColumns :: Int -> RealSrcSpan -> RealSrcSpan
+moveColumns n srcSpan = mkRealSrcSpan (move (realSrcSpanStart srcSpan)) (move (realSrcSpanEnd srcSpan))
+  where
+    move loc = mkRealSrcLoc (srcLocFile loc) (srcLocLine loc) (srcLocCol loc + n)
+#endif
 
 ---------------------------------------------------------------------------------------------------
 -- Reference finding

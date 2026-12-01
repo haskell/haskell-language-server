@@ -78,9 +78,8 @@ renameTests = testGroup "Identifier"
         rename doc (Position 0 15) "Op"
     , goldenWithRename "Data constructor with fields" "DataConstructorWithFields" $ \doc ->
         rename doc (Position 1 13) "FooRenamed"
-    , knownBrokenForGhcVersions [GHC96, GHC98] "renaming Constructor{..} with RecordWildcard removes .." $
-        goldenWithRename "Data constructor with fields" "DataConstructorWithFieldsRecordWildcards" $ \doc ->
-          rename doc (Position 1 13) "FooRenamed"
+    , goldenWithRename "Data constructor with record wildcard" "DataConstructorWithFieldsRecordWildcards" $ \doc ->
+        rename doc (Position 1 13) "FooRenamed"
     , goldenWithRename "Exported function" "ExportedFunction" $ \doc ->
         rename doc (Position 2 1) "quux"
     , goldenWithRename "Field Puns" "FieldPuns" $ \doc ->
@@ -119,6 +118,8 @@ renameTests = testGroup "Identifier"
         rename doc (Position 2 17) "BinaryTree"
     , goldenWithRename "Type variable" "TypeVariable" $ \doc ->
         rename doc (Position 0 13) "b"
+    , goldenWithRename "Variable before record wildcard" "VariableBeforeRecordWildcard" $ \doc ->
+        rename doc (Position 4 6) "renamed"
     , goldenWithRename "Rename within comment" "Comment" $ \doc -> do
         let expectedError = TResponseError
                 (InR ErrorCodes_InvalidParams)
