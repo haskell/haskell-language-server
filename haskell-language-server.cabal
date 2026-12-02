@@ -737,6 +737,7 @@ library hls-retrie-plugin
     , ghc-exactprint
     , ghcide                == 2.15.0.0
     , hashable
+    , hiedb                 ^>= 0.8.0.0
     , hls-plugin-api        == 2.15.0.0
     , haskell-language-server:hls-exactprint-utils
     , lens
