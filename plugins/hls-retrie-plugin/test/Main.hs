@@ -136,6 +136,20 @@ unfoldTests =
           defExpected <- liftIO $ T.readFile (testDataDir </> "CrossFileDef.hs")
           liftIO $ useContents @?= useExpected
           liftIO $ defContents @?= defExpected
+    , testCase "leaves another definition of the same name alone" $
+        runWithRetrie ["CrossFileDef", "CrossFileUse", "SameName"] $ do
+          defDoc <- openDoc "CrossFileDef.hs" "haskell"
+          useDoc <- openDoc "CrossFileUse.hs" "haskell"
+          otherDoc <- openDoc "SameName.hs" "haskell"
+          _ <- waitForTypecheck useDoc
+          _ <- waitForTypecheck otherDoc
+          resolveAndExecuteCodeAction =<< unfoldE defDoc
+          useContents <- documentContents useDoc
+          otherContents <- documentContents otherDoc
+          useExpected <- liftIO $ T.readFile (testDataDir </> "CrossFileUse.expected.hs")
+          otherExpected <- liftIO $ T.readFile (testDataDir </> "SameName.hs")
+          liftIO $ useContents @?= useExpected
+          liftIO $ otherContents @?= otherExpected
     ]
 
 -- | The "Unfold e" action on the definition in CrossFileDef.hs.

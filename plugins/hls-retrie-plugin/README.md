@@ -29,6 +29,7 @@ The following transformations are currently provided:
 * Cross-module inlining where the target module is missing a language pragma
 * Type constraints solved by the expressions signature are not propagated to the inlining site
 * Duplication of arguments (inlining could cause an argument to be evaluated multiple times)
+* Modules that have not been indexed yet are not rewritten. Fold, unfold, rules and type synonyms find the modules to rewrite through the same index as find references.
 * Capture avoidance outside of the substitution (if a binder somewhere on the path to the splice point captures a free variable in the template, we reject the inline). When tested on real code this case happens so infrequently that it’s not worth the extra effort to support.
 
 ## Inlining
