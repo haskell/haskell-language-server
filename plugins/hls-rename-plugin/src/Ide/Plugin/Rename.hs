@@ -189,7 +189,7 @@ renameProvider state pluginId (RenameParams _prog (TextDocumentIdentifier uri) p
         renamingLocalVariable = all isInternalName directOldNames
         isSharedField n = renamingLocalVariable && isExternalName n && matchesDirect n
         sharedFields = [(ref, nameOccName n) | (ref, names) <- namesAtRefs, n <- names, isSharedField n]
-        oldNames = filter (not . isSharedField) (filter matchesDirect indirectOldNames) ++ directOldNames
+        oldNames = filter (matchesDirect <&&> not . isSharedField) indirectOldNames ++ directOldNames
         matchesDirect n = occNameFS (nameOccName n) `elem` directFS
         directFS = map (occNameFS . nameOccName) directOldNames
 
@@ -509,7 +509,12 @@ nameLocs name (HAR _ _ rm _ _) =
 ---------------------------------------------------------------------------------------------------
 -- Util
 
-getNamesAtPos :: MonadIO m => IdeState -> NormalizedFilePath -> Position -> ExceptT PluginError m [Name]
+-- | Whether both predicates hold.
+(<&&>) :: (a -> Bool) -> (a -> Bool) -> a -> Bool
+(<&&>) = liftA2 (&&)
+infixr 3 <&&>
+
+getNamesAtPos ::MonadIO m => IdeState -> NormalizedFilePath -> Position -> ExceptT PluginError m [Name]
 getNamesAtPos state nfp pos = do
     HAR{hieAst} <- handleGetHieAst state nfp
     pure $ getNamesAtPoint' hieAst pos
