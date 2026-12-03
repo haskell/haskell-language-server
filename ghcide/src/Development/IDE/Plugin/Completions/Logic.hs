@@ -75,7 +75,7 @@ import           GHC.Plugins                              (Depth (AllTheWay),
                                                            mkUserStyle,
                                                            neverQualify,
                                                            sdocStyle)
-import GHC.Utils.Misc
+import           GHC.Utils.Misc
 
 -- See Note [Guidelines For Using CPP In GHCIDE Import Statements]
 
