@@ -85,6 +85,8 @@ renameTests = testGroup "Identifier"
         rename doc (Position 2 1) "quux"
     , goldenWithRename "Field Puns" "FieldPuns" $ \doc ->
         rename doc (Position 7 13) "bleh"
+    , goldenWithRename "Field pun local variable" "FieldPunLocalVariable" $ \doc ->
+        rename doc (Position 7 19) "bleh"
     , goldenWithRename "Function argument" "FunctionArgument" $ \doc ->
         rename doc (Position 3 4) "y"
     , goldenWithRename "Function name" "FunctionName" $ \doc ->
@@ -111,6 +113,14 @@ renameTests = testGroup "Identifier"
         rename doc (Position 0 2) "fooBarQuux"
     , goldenWithRename "Record field" "RecordField" $ \doc ->
         rename doc (Position 6 9) "number"
+    , goldenWithRename "Record wildcard local variable" "RecordWildcardLocalVariable" $ \doc ->
+        rename doc (Position 5 8) "bar"
+    , goldenWithRename "Record wildcard pattern variable" "RecordWildcardPatternVariable" $ \doc ->
+        rename doc (Position 5 20) "bar"
+    , goldenWithRename "Record wildcard keeps layout" "RecordWildcardLayout" $ \doc ->
+        rename doc (Position 5 8) "quux"
+    , goldenWithRename "Record update pun" "RecordUpdatePun" $ \doc ->
+        rename doc (Position 7 9) "bleh"
     , goldenWithRename "Shadowed name" "ShadowedName" $ \doc ->
         rename doc (Position 1 1) "baz"
     , goldenWithRename "Typeclass" "Typeclass" $ \doc ->
