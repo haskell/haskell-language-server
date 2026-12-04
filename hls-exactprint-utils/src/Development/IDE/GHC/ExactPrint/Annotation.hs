@@ -12,6 +12,8 @@ module Development.IDE.GHC.ExactPrint.Annotation
   , ensureTrailingComma
   , withTrailingComma
   , withCommas
+  , appendListItem
+  , removeListItem
   , modifyAnns
   , addParens
   , parenthesizeName
@@ -22,6 +24,7 @@ module Development.IDE.GHC.ExactPrint.Annotation
 #endif
   ) where
 
+import           Control.Lens                    (_last, over)
 import           Data.Bifunctor                  (first)
 import           Development.IDE.GHC.Compat
 import           Development.IDE.GHC.Orphans     ()
@@ -50,7 +53,9 @@ import           GHC                             (Anchor (..),
                                                   emptyComments, realSrcSpan)
 import           GHC.Types.SrcLoc                (generatedSrcSpan)
 #endif
-import           Language.Haskell.GHC.ExactPrint (addComma)
+import           Data.Maybe                      (listToMaybe)
+import           Language.Haskell.GHC.ExactPrint (addComma, getEntryDP,
+                                                  setEntryDP)
 import qualified Language.Haskell.GHC.ExactPrint as EP
 
 -- | An entry delta of @n@ spaces on the same line.
@@ -98,9 +103,38 @@ withCommas []           = []
 withCommas [x]          = [x]
 withCommas (L l e : xs) = L (ensureTrailingComma l) e : withCommas xs
 
+-- | Append an item to a comma-separated list.
+appendListItem :: LocatedAn AnnListItem a -> [LocatedAn AnnListItem a] -> [LocatedAn AnnListItem a]
+appendListItem item items = over _last (first addSep) items ++ [newItem]
+  where
+    newItem = setEntryDP (first removeTrailingCommaAnn item) (SameLine (if null items then 0 else 1))
+    addSep = maybe ensureTrailingComma withTrailingComma separator
+    separator = listToMaybe [c | L ann _ <- items, c <- trailingAnns ann, isCommaAnn c]
+
+-- | Drop the first element matching @p@.
+removeListItem
+  :: (LocatedAn AnnListItem a -> Bool)
+  -> [LocatedAn AnnListItem a]
+  -> Maybe [LocatedAn AnnListItem a]
+removeListItem p items = case break p items of
+  (_, [])               -> Nothing
+  (pre, removed : post) ->
+    let survivors = case (pre, post) of
+          ([], next : rest) -> setEntryDP next (getEntryDP removed) : rest
+          _                 -> pre ++ post
+     in Just (over _last (first removeTrailingCommaAnn) survivors)
+
 -- | Replace an item's trailing comma with @c@, preserving its delta.
 withTrailingComma :: TrailingAnn -> SrcSpanAnnA -> SrcSpanAnnA
-withTrailingComma c = overTrailingAnns (\as -> filter (not . isCommaAnn) as ++ [c])
+withTrailingComma c = overTrailingAnns (\as -> filter (not . isCommaAnn) as ++ [withoutComments c])
+  where
+    -- Drop comments preceding a comma, otherwise we print them twice.
+#if MIN_VERSION_ghc(9,11,0)
+    withoutComments (AddCommaAnn (EpTok (EpaDelta s dp _))) = AddCommaAnn (EpTok (EpaDelta s dp []))
+#else
+    withoutComments (AddCommaAnn (EpaDelta dp _)) = AddCommaAnn (EpaDelta dp [])
+#endif
+    withoutComments other = other
 
 modifyAnns :: LocatedAn a ast -> (a -> a) -> LocatedAn a ast
 #if MIN_VERSION_ghc(9,9,0)

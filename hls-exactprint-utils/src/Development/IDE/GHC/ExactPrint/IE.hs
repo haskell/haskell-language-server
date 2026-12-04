@@ -1,4 +1,5 @@
-{-# LANGUAGE CPP #-}
+{-# LANGUAGE CPP               #-}
+{-# LANGUAGE OverloadedStrings #-}
 
 -- | Builders for fresh import/export items with the annotations
 -- exact-print needs to render them.
@@ -8,18 +9,30 @@ module Development.IDE.GHC.ExactPrint.IE
   , mkIEName
   , ieVar
   , mkTypeWithIE
+  , parseIE
+  , ieThingWith
+  , appendIEChild
+  , parentNameIs
+  , lieWrappedNameFS
+  , rdrNameFS
   ) where
 
 import           Data.Bifunctor                            (first)
 import           Data.List.NonEmpty                        (NonEmpty (..))
+import           Data.Text                                 (Text)
+import qualified Data.Text                                 as T
 import           Development.IDE.GHC.Compat
-import           Development.IDE.GHC.ExactPrint.Annotation (epl,
+import           Development.IDE.GHC.Compat.Util           (FastString)
+import           Development.IDE.GHC.ExactPrint.Annotation (ensureTrailingComma,
+                                                            epl,
                                                             parenthesizeName)
 import           Development.IDE.GHC.Orphans               ()
 import           GHC                                       (DeltaPos (..),
                                                             LocatedN)
 import           Language.Haskell.GHC.ExactPrint           (addComma,
+                                                            makeDeltaAst,
                                                             setEntryDP)
+import           Language.Haskell.GHC.ExactPrint.Parsers   (parseWith)
 #if MIN_VERSION_ghc(9,11,0)
 import           GHC                                       (EpToken (..))
 #elif MIN_VERSION_ghc(9,9,0)
@@ -99,3 +112,42 @@ parenthesizeOperator :: LocatedN RdrName -> LocatedN RdrName
 parenthesizeOperator ln
   | isSymOcc (rdrNameOcc (unLoc ln)) = parenthesizeName ln
   | otherwise = ln
+
+-- | Parse an export item using a fake module header.
+parseIE :: DynFlags -> Text -> Maybe (LIE GhcPs)
+parseIE dflags item =
+  case parseWith dflags "" parseModule (T.unpack ("module M (" <> item <> ") where")) of
+    Right ps | Just (L _ [ie]) <- hsmodExports (unLoc (makeDeltaAst ps)) -> Just ie
+    _ -> Nothing
+
+-- | Pull the type and children out of an 'IEThingWith' entry.
+ieThingWith
+  :: IE GhcPs
+  -> Maybe (LIEWrappedName GhcPs, [LIEWrappedName GhcPs], [LIEWrappedName GhcPs] -> IE GhcPs)
+#if MIN_VERSION_ghc(9,9,0)
+ieThingWith (IEThingWith x n w cs docs) = Just (n, cs, \cs' -> IEThingWith x n w cs' docs)
+#else
+ieThingWith (IEThingWith x n w cs)      = Just (n, cs, \cs' -> IEThingWith x n w cs')
+#endif
+ieThingWith _                           = Nothing
+
+-- | Append a child to a @T(...)@ entry.
+appendIEChild :: LIEWrappedName GhcPs -> IE GhcPs -> IE GhcPs
+appendIEChild child ie = case ieThingWith ie of
+  Just (_, cs, setChildren) ->
+    let hasSibling = not (null cs)
+        newChild = setEntryDP child (SameLine (if hasSibling then 1 else 0))
+     in setChildren ((if hasSibling then map (first ensureTrailingComma) cs else cs) ++ [newChild])
+  Nothing -> ie
+
+-- | Whether an entry's head is named @fs@, ignoring any module qualifier.
+parentNameIs :: FastString -> IE GhcPs -> Bool
+parentNameIs fs ie = case ieNames ie of
+  n : _ -> rdrNameFS n == fs
+  []    -> False
+
+lieWrappedNameFS :: LIEWrappedName GhcPs -> FastString
+lieWrappedNameFS = rdrNameFS . ieWrappedName . unLoc
+
+rdrNameFS :: RdrName -> FastString
+rdrNameFS = occNameFS . rdrNameOcc
