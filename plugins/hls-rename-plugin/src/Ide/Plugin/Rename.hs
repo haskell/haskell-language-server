@@ -79,6 +79,7 @@ import           GHC.Iface.Ext.Types                       (HieAST (..),
                                                             NodeOrigin (..),
                                                             SourcedNodeInfo (..))
 import           GHC.Iface.Ext.Utils                       (generateReferencesMap)
+import           GHC.Utils.Misc                            ((<&&>))
 import           HieDb                                     ((:.) (..))
 import           HieDb.Query
 import           HieDb.Types                               (RefRow (refIsGenerated))
@@ -509,12 +510,7 @@ nameLocs name (HAR _ _ rm _ _) =
 ---------------------------------------------------------------------------------------------------
 -- Util
 
--- | Whether both predicates hold.
-(<&&>) :: (a -> Bool) -> (a -> Bool) -> a -> Bool
-(<&&>) = liftA2 (&&)
-infixr 3 <&&>
-
-getNamesAtPos ::MonadIO m => IdeState -> NormalizedFilePath -> Position -> ExceptT PluginError m [Name]
+getNamesAtPos :: MonadIO m => IdeState -> NormalizedFilePath -> Position -> ExceptT PluginError m [Name]
 getNamesAtPos state nfp pos = do
     HAR{hieAst} <- handleGetHieAst state nfp
     pure $ getNamesAtPoint' hieAst pos
