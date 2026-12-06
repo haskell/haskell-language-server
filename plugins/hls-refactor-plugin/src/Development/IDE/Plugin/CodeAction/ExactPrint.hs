@@ -31,7 +31,7 @@ import           Development.IDE.GHC.Util
 import           Development.IDE.Spans.Common
 import           GHC.Exts                               (IsList (fromList))
 import           GHC.Stack                              (HasCallStack)
-import           Language.Haskell.GHC.ExactPrint
+import           Language.Haskell.GHC.ExactPrint hiding (noAnnSrcSpanDP0)
 import           Language.LSP.Protocol.Types
 
 import           Control.Lens                           (_head, _last, over)
@@ -508,31 +508,16 @@ extendHiding ::
   TransformT (Either String) (LImportDecl GhcPs)
 extendHiding symbol (L l idecls) df = do
   L l' lies <- case ideclImportList idecls of
-    Nothing -> do
+    Nothing -> pure $ modifyAnns (L noAnnSrcSpanDP0 []) $ \ x -> x
 #if MIN_VERSION_ghc(9,11,0)
-        let ann :: EpAnn (AnnList (EpToken "hiding", [EpToken ","]))
-            ann = noAnnSrcSpanDP0
-#elif MIN_VERSION_ghc(9,9,0)
-        let ann = noAnnSrcSpanDP0
+        { al_rest     = (EpTok d1, [NoEpTok])
+        , al_brackets = ListParens (EpTok d1) (EpTok d0)
 #else
-        src <- uniqueSrcSpanT
-        let ann = noAnnSrcSpanDP0 src
+        { al_rest  = [AddEpAnn AnnHiding d1]
+        , al_open  = Just $ AddEpAnn AnnOpenP d1
+        , al_close = Just $ AddEpAnn AnnCloseP d0
 #endif
-#if MIN_VERSION_ghc(9,9,0)
-            ann' = flip fmap ann $ \x -> x
-#else
-            ann' = flip (fmap.fmap) ann $ \x -> x
-#endif
-#if MIN_VERSION_ghc(9,11,0)
-                {al_rest = (EpTok d1, [NoEpTok])
-                ,al_brackets=ListParens (EpTok d1) (EpTok d0)
-#else
-                {al_rest = [AddEpAnn AnnHiding d1]
-                ,al_open = Just $ AddEpAnn AnnOpenP d1
-                ,al_close = Just $ AddEpAnn AnnCloseP d0
-#endif
-                }
-        return $ L ann' []
+        }
     Just (EverythingBut, pr) -> pure pr
     Just (Exactly, _) -> TransformT $ lift $
       Left "Unable to extend the hiding list of an explicit import list"

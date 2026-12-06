@@ -15,6 +15,7 @@ module Development.IDE.GHC.ExactPrint.Annotation
   , addParens
   , parenthesizeName
   , noAnnSrcSpanDP
+  , noAnnSrcSpanDP0
   , noAnnSrcSpanDP1
 #if !MIN_VERSION_ghc(9,9,0)
   , anchorDP
@@ -140,11 +141,17 @@ anchorDP dp = Anchor (realSrcSpan generatedSrcSpan) (MovedAnchor dp)
 noAnnSrcSpanDP :: (NoAnn ann) => DeltaPos -> EpAnn ann
 noAnnSrcSpanDP = EP.noAnnSrcSpanDP
 
+noAnnSrcSpanDP0 :: (NoAnn ann) => EpAnn ann
+noAnnSrcSpanDP0 = EP.noAnnSrcSpanDP0
+
 noAnnSrcSpanDP1 :: (NoAnn ann) => EpAnn ann
 noAnnSrcSpanDP1 = EP.noAnnSrcSpanDP1
 #else
 noAnnSrcSpanDP :: Monoid ann => DeltaPos -> SrcSpanAnn' (EpAnn ann)
 noAnnSrcSpanDP = EP.noAnnSrcSpanDP generatedSrcSpan
+
+noAnnSrcSpanDP0 :: Monoid ann => SrcSpanAnn' (EpAnn ann)
+noAnnSrcSpanDP0 = EP.noAnnSrcSpanDP0 generatedSrcSpan
 
 noAnnSrcSpanDP1 :: Monoid ann => SrcSpanAnn' (EpAnn ann)
 noAnnSrcSpanDP1 = EP.noAnnSrcSpanDP1 generatedSrcSpan
