@@ -25,7 +25,6 @@ module Development.IDE.GHC.ExactPrint
       genAnchor1,
       setPrecedingLines,
       addParensToCtxt,
-      removeComma,
       -- * Helper function
       eqSrcSpan,
       epAnn,
@@ -780,9 +779,6 @@ addParensToCtxt close_dp = addOpen . addClose
 
 epAnn :: SrcSpan -> ann -> EpAnn ann
 epAnn srcSpan anns = EpAnn (spanAsAnchor srcSpan) anns emptyComments
-
-removeComma :: SrcSpanAnnA -> SrcSpanAnnA
-removeComma = removeTrailingCommaAnn
 
 removeTrailingComma :: GenLocated SrcSpanAnnA ast -> GenLocated SrcSpanAnnA ast
 removeTrailingComma = flip modifyAnns $ \(AnnListItem l) -> AnnListItem $ filter (not . isCommaAnn) l

@@ -165,7 +165,7 @@ removeConstraint toRemove = go . traceAst "REMOVE_CONSTRAINT_input"
       return $ case ctxt' of
           [] -> hst_body
           _ -> do
-            let ctxt'' = over _last (first removeComma) ctxt'
+            let ctxt'' = over _last (first removeTrailingCommaAnn) ctxt'
             L l $ it{ hst_ctxt = L l' ctxt''
                     , hst_body = hst_body
                     }
