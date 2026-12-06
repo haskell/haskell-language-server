@@ -41,11 +41,13 @@ import           Development.IDE.Core.Shake                hiding (Log)
 import           Development.IDE.GHC.Compat
 import           Development.IDE.GHC.Compat.ExactPrint     hiding
                                                            (noAnnSrcSpanDP,
+                                                            noAnnSrcSpanDP0,
                                                             noAnnSrcSpanDP1)
 import           Development.IDE.GHC.Error
 import           Development.IDE.GHC.ExactPrint            hiding (Log)
 import qualified Development.IDE.GHC.ExactPrint            as E
 import           Development.IDE.GHC.ExactPrint.Annotation (epl, noAnnSrcSpanDP,
+                                                            noAnnSrcSpanDP0,
                                                             noAnnSrcSpanDP1,
                                                             parenthesizeName)
 #if !MIN_VERSION_ghc(9,9,0)
@@ -69,13 +71,13 @@ import           GHC                                       (AddEpAnn (..))
 #if MIN_VERSION_ghc(9,9,0)
 import           GHC                                       (EpaLocation)
 #else
-import           GHC                                       (NoEpAnns (..),
-                                                            SrcSpanAnn' (..),
+import           GHC                                       (SrcSpanAnn' (..),
                                                             spanAsAnchor)
-import           GHC.Types.SrcLoc                          (generatedSrcSpan)
 #endif
-import           GHC.Iface.Ext.Types                       (HieAST (..),
+import           GHC.Iface.Ext.Types                       (ContextInfo (RecField),
+                                                            HieAST (..),
                                                             HieASTs (..),
+                                                            IdentifierDetails (..),
                                                             NodeOrigin (..),
                                                             SourcedNodeInfo (..))
 import           GHC.Iface.Ext.Utils                       (generateReferencesMap)
@@ -183,13 +185,20 @@ renameProvider state pluginId (RenameParams _prog (TextDocumentIdentifier uri) p
         indirect references through punned names. To find the transitive closure, we do a pass of
         the direct references to find the references for any punned names.
         See the `IndirectPuns` test for an example. -}
-    namesAtRefs <- filter ((>1) . length . snd) <$>
-        mapM (\ref -> (ref,) <$> (uncurry (getNamesAtPos state) <=< locToFilePos) ref) directRefs
-    let indirectOldNames = concatMap snd namesAtRefs
+    namesAtRefs <- filter ((>1) . length . fst . snd) <$>
+        mapM (\ref -> (ref,) <$> (uncurry (getNamesAndFieldsAtPos state) <=< locToFilePos) ref) directRefs
+    let indirectOldNames = concatMap (fst . snd) namesAtRefs
         -- See Note [Renaming variables bound by puns and wildcards]
         renamingLocalVariable = all isInternalName directOldNames
-        isSharedField n = renamingLocalVariable && isExternalName n && matchesDirect n
-        sharedFields = [(ref, nameOccName n) | (ref, names) <- namesAtRefs, n <- names, isSharedField n]
+        sharedFieldsAtRefs =
+            [ (ref, n)
+            | renamingLocalVariable
+            , (ref, (_, fields)) <- namesAtRefs
+            , n <- fields
+            , matchesDirect n
+            ]
+        sharedFields = map (fmap nameOccName) sharedFieldsAtRefs
+        isSharedField n = n `elem` map snd sharedFieldsAtRefs
         oldNames = filter (matchesDirect <&&> not . isSharedField) indirectOldNames ++ directOldNames
         matchesDirect n = occNameFS (nameOccName n) `elem` directFS
         directFS = map (occNameFS . nameOccName) directOldNames
@@ -400,12 +409,7 @@ newRdrName occ = (if isSymOcc occ then parenthesizeName else id) $
 
 -- | The field of a new field binding, printed where the field binding starts.
 newFieldOcc :: LocatedN RdrName -> LFieldOcc GhcPs
-#if MIN_VERSION_ghc(9,9,0)
-newFieldOcc = L (noAnnSrcSpanDP (SameLine 0)) . mkFieldOcc
-#else
-newFieldOcc = L (SrcSpanAnn (EpAnn (anchorDP (SameLine 0)) NoEpAnns emptyComments) generatedSrcSpan)
-    . mkFieldOcc
-#endif
+newFieldOcc = L noAnnSrcSpanDP0 . mkFieldOcc
 
 -- | Add an @=@, one space after the field, to the annotation of a field binding.
 #if MIN_VERSION_ghc(9,11,0)
@@ -514,6 +518,19 @@ getNamesAtPos :: MonadIO m => IdeState -> NormalizedFilePath -> Position -> Exce
 getNamesAtPos state nfp pos = do
     HAR{hieAst} <- handleGetHieAst state nfp
     pure $ getNamesAtPoint' hieAst pos
+
+-- | The names at a position, and those of them that are record fields there, like
+-- the field of a pun or of a record wildcard.
+getNamesAndFieldsAtPos :: MonadIO m => IdeState -> NormalizedFilePath -> Position -> ExceptT PluginError m ([Name], [Name])
+getNamesAndFieldsAtPos state nfp pos = do
+    HAR{hieAst} <- handleGetHieAst state nfp
+    let idents = concat $ pointCommand hieAst pos (M.toList . getNodeIds)
+    pure ( [n | (Right n, _) <- idents]
+         , [n | (Right n, details) <- idents, any isRecField (identInfo details)]
+         )
+  where
+    isRecField RecField{} = True
+    isRecField _          = False
 
 handleGetHieAst ::
     MonadIO m =>
