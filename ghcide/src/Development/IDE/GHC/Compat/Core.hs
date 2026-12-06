@@ -387,6 +387,7 @@ module Development.IDE.GHC.Compat.Core (
     homeModInfoObject,
     groupOrigin,
     isVisibleFunArg,
+    renamedGroup,
 #if MIN_VERSION_ghc(9,8,0)
     lookupGlobalRdrEnv
 #endif
@@ -768,4 +769,11 @@ mkSimpleTarget df fp = Target (TargetFile fp Nothing) True (homeUnitId_ df) Noth
 
 #if MIN_VERSION_ghc(9,7,0)
 lookupGlobalRdrEnv gre_env occ = lookupGRE gre_env (LookupOccName occ AllRelevantGREs)
+#endif
+
+renamedGroup :: GHC.RenamedSource -> HsGroup GhcRn
+#if MIN_VERSION_ghc(9,9,0)
+renamedGroup (grp, _, _, _, _) = grp
+#else
+renamedGroup (grp, _, _, _) = grp
 #endif

@@ -108,11 +108,7 @@ codeAction recorder state plId (CodeActionParams _ _ docId caRange _) = do
                 $ listToMaybe (RangeMap.filterByRange range instMap)
             tcModuleRes <- runActionE "classplugin.codeAction.TypeCheck" state $ useE TypeCheck docPath
             let gblEnv = tmrTypechecked tcModuleRes
-#if MIN_VERSION_ghc(9,10,0)
-                (hsGr, _, _, _, _) = tmrRenamed $ tcModuleRes
-#else
-                (hsGr, _, _, _) = tmrRenamed $ tcModuleRes
-#endif
+                hsGr = renamedGroup (tmrRenamed tcModuleRes)
             (hscEnv -> hsc) <- runActionE "classplugin.codeAction.GhcSession" state $ useE GhcSession docPath
             logWith recorder Debug (LogImplementedMethods (hsc_dflags hsc) (instClass inst) classMinDef)
             pure
