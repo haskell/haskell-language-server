@@ -218,9 +218,9 @@ appendConstraint constraintT = go . traceAst "appendConstraint"
     lTop <- uniqueSrcSpanT
     let context = reAnnL annCtxt emptyComments $ L lContext [resetEntryDP constraint]
 #if MIN_VERSION_ghc(9,11,0)
-        annCtxt = AnnContext (Just (EpUniTok (epl 1) NormalSyntax)) [EpTok (epl 0) | needsParens] [EpTok (epl 0) | needsParens]
+        annCtxt = AnnContext (Just (EpUniTok d1 NormalSyntax)) [EpTok d0 | needsParens] [EpTok d0 | needsParens]
 #else
-        annCtxt = AnnContext (Just (NormalSyntax, epl 1)) [epl 0 | needsParens] [epl 0 | needsParens]
+        annCtxt = AnnContext (Just (NormalSyntax, d1)) [d0 | needsParens] [d0 | needsParens]
 #endif
         needsParens = hsTypeNeedsParens sigPrec $ unLoc constraint
     ast <- pure $ setEntryDP (makeDeltaAst ast) (SameLine 1)
@@ -422,31 +422,31 @@ extendImportViaParent df parent child (L l it@ImportDecl{..})
       let childRdr = reLocA $ L srcChild $ mkRdrUnqual $ mkVarOcc child
           isParentOperator = hasParen parent
 #if MIN_VERSION_ghc(9,11,0)
-      let parentLIE = reLocA $ L srcParent $ if isParentOperator then IEType (EpTok (epl 0)) parentRdr'
+      let parentLIE = reLocA $ L srcParent $ if isParentOperator then IEType (EpTok d0) parentRdr'
 #else
-      let parentLIE = reLocA $ L srcParent $ if isParentOperator then IEType (epl 0) parentRdr'
+      let parentLIE = reLocA $ L srcParent $ if isParentOperator then IEType d0 parentRdr'
 #endif
                                                else IEName
                                                       noExtField
                                                       parentRdr'
           parentRdr' = modifyAnns parentRdr $ \case
 #if MIN_VERSION_ghc(9,11,0)
-              it@NameAnn{nann_adornment = NameParens _ _} -> it{nann_adornment=NameParens (EpTok (epl 1)) (EpTok (epl 0))}
+              it@NameAnn{nann_adornment = NameParens _ _} -> it{nann_adornment=NameParens (EpTok d1) (EpTok d0)}
 #else
-              it@NameAnn{nann_adornment = NameParens} -> it{nann_open = epl 1, nann_close = epl 0}
+              it@NameAnn{nann_adornment = NameParens} -> it{nann_open = d1, nann_close = d0}
 #endif
               other -> other
           childLIE = reLocA $ L srcChild $ IEName
                                              noExtField
                                              childRdr
 #if MIN_VERSION_ghc(9,11,0)
-          listAnn = (Nothing, (EpTok (epl 1), NoEpTok, NoEpTok, EpTok (epl 0)))
+          listAnn = (Nothing, (EpTok d1, NoEpTok, NoEpTok, EpTok d0))
 #elif MIN_VERSION_ghc(9,9,0)
-          listAnn = (Nothing, [AddEpAnn AnnOpenP (epl 1), AddEpAnn AnnCloseP (epl 0)])
+          listAnn = (Nothing, [AddEpAnn AnnOpenP d1, AddEpAnn AnnCloseP d0])
 #elif MIN_VERSION_ghc(9,7,0)
-          listAnn = (Nothing, epAnn srcParent [AddEpAnn AnnOpenP (epl 1), AddEpAnn AnnCloseP (epl 0)])
+          listAnn = (Nothing, epAnn srcParent [AddEpAnn AnnOpenP d1, AddEpAnn AnnCloseP d0])
 #else
-          listAnn = epAnn srcParent [AddEpAnn AnnOpenP (epl 1), AddEpAnn AnnCloseP (epl 0)]
+          listAnn = epAnn srcParent [AddEpAnn AnnOpenP d1, AddEpAnn AnnCloseP d0]
 #endif
           x :: LIE GhcPs = reLocA $ L l'' $ IEThingWith listAnn parentLIE NoIEWildcard [childLIE]
 #if MIN_VERSION_ghc(9,9,0)
@@ -524,12 +524,12 @@ extendHiding symbol (L l idecls) df = do
             ann' = flip (fmap.fmap) ann $ \x -> x
 #endif
 #if MIN_VERSION_ghc(9,11,0)
-                {al_rest = (EpTok (epl 1), [NoEpTok])
-                ,al_brackets=ListParens (EpTok (epl 1)) (EpTok (epl 0))
+                {al_rest = (EpTok d1, [NoEpTok])
+                ,al_brackets=ListParens (EpTok d1) (EpTok d0)
 #else
-                {al_rest = [AddEpAnn AnnHiding (epl 1)]
-                ,al_open = Just $ AddEpAnn AnnOpenP (epl 1)
-                ,al_close = Just $ AddEpAnn AnnCloseP (epl 0)
+                {al_rest = [AddEpAnn AnnHiding d1]
+                ,al_open = Just $ AddEpAnn AnnOpenP d1
+                ,al_close = Just $ AddEpAnn AnnCloseP d0
 #endif
                 }
         return $ L ann' []

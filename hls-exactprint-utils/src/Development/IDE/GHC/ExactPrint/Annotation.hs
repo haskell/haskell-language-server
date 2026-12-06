@@ -4,8 +4,7 @@
 -- | Version-agnostic primitives for ghc-exactprint annotations, shared by the
 -- refactor and export plugins.
 module Development.IDE.GHC.ExactPrint.Annotation
-  ( epl
-  , isCommaAnn
+  ( isCommaAnn
   , trailingAnns
   , overTrailingAnns
   , removeTrailingCommaAnn
@@ -28,38 +27,25 @@ import           Development.IDE.GHC.Orphans     ()
 import           GHC                             (LocatedN)
 #if MIN_VERSION_ghc(9,11,0)
 import           GHC                             (DeltaPos (..), EpAnn (..),
-                                                  EpToken (..), EpaLocation,
-                                                  EpaLocation' (..),
+                                                  EpToken (..),
                                                   NameAdornment (..), NoAnn,
                                                   SrcSpanAnnA, TrailingAnn (..))
-import           GHC.Types.SrcLoc                (UnhelpfulSpanReason (..))
 #elif MIN_VERSION_ghc(9,9,0)
 import           GHC                             (DeltaPos (..), EpAnn (..),
-                                                  EpaLocation,
-                                                  EpaLocation' (..),
                                                   NameAdornment (..), NoAnn,
                                                   SrcSpanAnnA, TrailingAnn (..))
 #else
 import           GHC                             (Anchor (..),
                                                   AnchorOperation (..),
                                                   DeltaPos (..), EpAnn (..),
-                                                  EpaLocation (..),
                                                   NameAdornment (NameParens),
                                                   SrcSpanAnn' (..), SrcSpanAnnA,
                                                   TrailingAnn (..),
                                                   emptyComments, realSrcSpan)
 import           GHC.Types.SrcLoc                (generatedSrcSpan)
 #endif
-import           Language.Haskell.GHC.ExactPrint (addComma)
+import           Language.Haskell.GHC.ExactPrint (addComma, d0)
 import qualified Language.Haskell.GHC.ExactPrint as EP
-
--- | An entry delta of @n@ spaces on the same line.
-epl :: Int -> EpaLocation
-#if MIN_VERSION_ghc(9,11,0)
-epl n = EpaDelta (UnhelpfulSpan UnhelpfulNoLocationInfo) (SameLine n) []
-#else
-epl n = EpaDelta (SameLine n) []
-#endif
 
 isCommaAnn :: TrailingAnn -> Bool
 isCommaAnn AddCommaAnn{} = True
@@ -112,22 +98,22 @@ modifyAnns x f = first ((fmap . fmap) f) x
 addParens :: Bool -> NameAnn -> NameAnn
 #if MIN_VERSION_ghc(9,11,0)
 addParens True it@NameAnn{} =
-  it{nann_adornment = NameParens (EpTok (epl 0)) (EpTok (epl 0)) }
+  it{nann_adornment = NameParens (EpTok d0) (EpTok d0) }
 addParens True it@NameAnnCommas{} =
-  it{nann_adornment = NameParens (EpTok (epl 0)) (EpTok (epl 0)) }
+  it{nann_adornment = NameParens (EpTok d0) (EpTok d0) }
 addParens True it@NameAnnOnly{} =
-  it{nann_adornment = NameParens (EpTok (epl 0)) (EpTok (epl 0)) }
+  it{nann_adornment = NameParens (EpTok d0) (EpTok d0) }
 addParens True it@NameAnnTrailing{} =
-  NameAnn{nann_adornment = NameParens (EpTok (epl 0)) (EpTok (epl 0)), nann_name = epl 0, nann_trailing = nann_trailing it}
+  NameAnn{nann_adornment = NameParens (EpTok d0) (EpTok d0), nann_name = d0, nann_trailing = nann_trailing it}
 #else
 addParens True it@NameAnn{} =
-  it{nann_adornment = NameParens, nann_open=epl 0, nann_close=epl 0 }
+  it{nann_adornment = NameParens, nann_open=d0, nann_close=d0 }
 addParens True it@NameAnnCommas{} =
-  it{nann_adornment = NameParens, nann_open=epl 0, nann_close=epl 0 }
+  it{nann_adornment = NameParens, nann_open=d0, nann_close=d0 }
 addParens True it@NameAnnOnly{} =
-  it{nann_adornment = NameParens, nann_open=epl 0, nann_close=epl 0 }
+  it{nann_adornment = NameParens, nann_open=d0, nann_close=d0 }
 addParens True NameAnnTrailing{..} =
-  NameAnn{nann_adornment = NameParens, nann_open=epl 0, nann_close=epl 0, nann_name = epl 0, ..}
+  NameAnn{nann_adornment = NameParens, nann_open=d0, nann_close=d0, nann_name = d0, ..}
 #endif
 addParens _ it = it
 

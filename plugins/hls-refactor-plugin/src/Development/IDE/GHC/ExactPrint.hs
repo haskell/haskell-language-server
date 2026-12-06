@@ -755,18 +755,18 @@ addParensToCtxt :: Maybe EpaLocation -> AnnContext -> AnnContext
 addParensToCtxt close_dp = addOpen . addClose
   where
 #if MIN_VERSION_ghc(9,11,0)
-      addOpen it@AnnContext{ac_open = []} = it{ac_open = [EpTok (epl 0)]}
+      addOpen it@AnnContext{ac_open = []} = it{ac_open = [EpTok d0]}
 #else
-      addOpen it@AnnContext{ac_open = []} = it{ac_open = [epl 0]}
+      addOpen it@AnnContext{ac_open = []} = it{ac_open = [d0]}
 #endif
       addOpen other                       = other
       addClose it
 #if MIN_VERSION_ghc(9,11,0)
         | Just c <- close_dp = it{ac_close = [EpTok c]}
-        | AnnContext{ac_close = []} <- it = it{ac_close = [EpTok (epl 0)]}
+        | AnnContext{ac_close = []} <- it = it{ac_close = [EpTok d0]}
 #else
         | Just c <- close_dp = it{ac_close = [c]}
-        | AnnContext{ac_close = []} <- it = it{ac_close = [epl 0]}
+        | AnnContext{ac_close = []} <- it = it{ac_close = [d0]}
 #endif
         | otherwise = it
 
