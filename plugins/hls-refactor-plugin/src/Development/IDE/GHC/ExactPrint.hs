@@ -64,8 +64,6 @@ import           Development.IDE.GHC.Compat              hiding (parseImport,
                                                           parseType)
 import           Development.IDE.GHC.Compat.ExactPrint
 import           Development.IDE.GHC.ExactPrint.Annotation (epl,
-                                                            isCommaAnn,
-                                                            modifyAnns,
                                                             removeTrailingCommaAnn)
 import           Development.IDE.Graph                   (RuleResult, Rules)
 import           Development.IDE.Graph.Classes
@@ -781,4 +779,4 @@ epAnn :: SrcSpan -> ann -> EpAnn ann
 epAnn srcSpan anns = EpAnn (spanAsAnchor srcSpan) anns emptyComments
 
 removeTrailingComma :: GenLocated SrcSpanAnnA ast -> GenLocated SrcSpanAnnA ast
-removeTrailingComma = flip modifyAnns $ \(AnnListItem l) -> AnnListItem $ filter (not . isCommaAnn) l
+removeTrailingComma = first removeTrailingCommaAnn
