@@ -6,11 +6,9 @@ module Ide.Plugin.Class.ExactPrint where
 
 import           Control.Monad.Trans.Maybe
 import           Data.Either.Extra                       (eitherToMaybe)
+import           Data.Foldable                           (toList)
 import qualified Data.Text                               as T
 import           Development.IDE.GHC.Compat
-#if !MIN_VERSION_ghc(9,11,0)
-import           GHC.Data.Bag                            (bagToList)
-#endif
 import           GHC.Parser.Annotation
 import           Ide.Plugin.Class.Types
 import           Ide.Plugin.Class.Utils
@@ -78,9 +76,7 @@ addMethodDecls ps mDecls range withSig
                 let
                     indent = case inst of
                                 InstD _ (ClsInstD{..}) | fstBind:_ <-
-#if !MIN_VERSION_ghc(9,11,0)
-                                                                      bagToList $
-#endif
+                                                                      toList $
                                                                       cid_binds cid_inst,
                                                          (RealSrcSpan indent _) <- getLoc fstBind
                                   -> srcSpanStartCol indent
