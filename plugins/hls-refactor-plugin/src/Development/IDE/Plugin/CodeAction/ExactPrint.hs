@@ -481,15 +481,7 @@ addCommaInImportList lies x =
     -- check if there is an existing trailing comma
     existingTrailingComma = fromMaybe False $ do
         L lastItemSrcAnn _ <- lastMaybe lies
-#if MIN_VERSION_ghc(9,9,0)
-        lastItemAnn <- case lastItemSrcAnn of
-            EpAnn _ lastItemAnn _ -> pure lastItemAnn
-#else
-        lastItemAnn <- case ann lastItemSrcAnn of
-            EpAnn _ lastItemAnn _ -> pure lastItemAnn
-            _ -> Nothing
-#endif
-        pure $ any isCommaAnn (lann_trailing lastItemAnn)
+        pure $ any isCommaAnn (trailingAnns lastItemSrcAnn)
 
     hasSibling = not $ null lies
 
