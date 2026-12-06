@@ -81,7 +81,7 @@ import           Control.Lens                            (_last, (&))
 import           Control.Lens.Operators                  ((%~))
 import           Data.List                               (partition)
 import           GHC                                     (DeltaPos (..),
-                                                          SrcSpanAnnN)
+                                                          SrcSpanAnnN, LocatedN)
 
 -- See Note [Guidelines For Using CPP In GHCIDE Import Statements]
 
@@ -482,17 +482,8 @@ setAnchor anc (SrcSpanAnn (EpAnn _ nameAnn comments) span) =
 setAnchor _ spanAnnN = spanAnnN
 #endif
 
-removeTrailingAnns :: SrcSpanAnnN -> SrcSpanAnnN
-#if MIN_VERSION_ghc(9,9,0)
-removeTrailingAnns (EpAnn anc nameAnn comments) =
-  let nameAnnSansTrailings = nameAnn {nann_trailing = []}
-  in EpAnn anc nameAnnSansTrailings comments
-#else
-removeTrailingAnns (SrcSpanAnn (EpAnn anc nameAnn comments) span) =
-  let nameAnnSansTrailings = nameAnn {nann_trailing = []}
-  in SrcSpanAnn (EpAnn anc nameAnnSansTrailings comments) span
-removeTrailingAnns spanAnnN = spanAnnN
-#endif
+removeTrailingAnns :: LocatedN a -> LocatedN a
+removeTrailingAnns x = modifyAnns x $ \ nameAnn -> nameAnn {nann_trailing = []}
 
 -- | Modify the type signature for the given IdP. This function handles splitting a multi-sig
 -- SigD into multiple SigD if the type signature is changed.
@@ -526,8 +517,8 @@ modifySigWithM queryId f a = do
             if newSig `geq` lHsSig
               then pure $ DL.singleton ldecl <> DL.fromList rest
               else case partition ((== queryId) . unLoc) ids of
-                ([L annMatchedId matchedId], otherIds) ->
-                  let matchedId' = L (setAnchor genAnchor0 $ removeTrailingAnns annMatchedId) matchedId
+                ([lMatchedId], otherIds) ->
+                  let matchedId' = first (setAnchor genAnchor0) (removeTrailingAnns lMatchedId)
                       matchedIdSig =
                         let sig' = SigD xsig (TypeSig xTypeSig [matchedId'] (HsWC xHsWc newSig))
                             epAnn = bool (noAnnSrcSpanDP (DifferentLine 1 0))
@@ -549,7 +540,7 @@ modifySigWithM queryId f a = do
                                 EpAnnNotUsed -> EpAnn genAnchor0 mempty emptyComments
                               ids' = L (SrcSpanAnn epAnn' span) id1:ids
 #endif
-                              ids'' = ids' & _last %~ first removeTrailingAnns
+                              ids'' = ids' & _last %~ removeTrailingAnns
                             in L annSigD (SigD xsig (TypeSig xTypeSig ids'' (HsWC xHsWc lHsSig)))
                           ]
                   in pure $ DL.fromList otherSig <> DL.singleton matchedIdSig <> DL.fromList rest
