@@ -19,6 +19,7 @@ import           Control.Monad.Trans.Class        (lift)
 import           Control.Monad.Trans.Except       (ExceptT)
 import           Control.Monad.Trans.Maybe
 import           Data.Aeson                       hiding (Null)
+import qualified Data.Foldable                    as Foldable
 import           Data.List
 import           Data.List.Extra                  (nubOrdOn)
 import           Data.Maybe                       (listToMaybe, mapMaybe)
@@ -172,11 +173,7 @@ getInstancedMethods declGroup range
   -- match on the bindings,
   , L _ ClsInstD { cid_inst = ClsInstDecl { cid_binds } } <- inst
   -- match on function bindings, returning the name.
-#if MIN_VERSION_ghc(9,12,0)
-  , let names = cid_binds >>= \case
-#else
-  , let names = bagToList cid_binds >>= \case
-#endif
+  , let names = Foldable.toList cid_binds >>= \case
                    L _ (FunBind { fun_id = L _ name }) -> [name]
                    _                             -> []
   = fromList names
