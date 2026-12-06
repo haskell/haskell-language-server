@@ -26,6 +26,7 @@ import           Development.IDE.GHC.Compat             hiding (Annotation)
 import           Development.IDE.GHC.Error
 import           Development.IDE.GHC.ExactPrint
 import           Development.IDE.GHC.ExactPrint.Annotation
+import           Development.IDE.GHC.ExactPrint.IE
 import           Development.IDE.GHC.Util
 import           Development.IDE.Spans.Common
 import           GHC.Exts                               (IsList (fromList))
@@ -285,7 +286,6 @@ extendImportTopLevel thing (L l it@ImportDecl{..})
   | Just (hide, L l' lies) <- ideclImportList
   = do
     src <- uniqueSrcSpanT
-    top <- uniqueSrcSpanT
     let rdr = reLocA $ L src $ mkRdrUnqual $ mkVarOcc thing
     let alreadyImported =
           printOutputable (occName (unLoc rdr))
@@ -293,19 +293,8 @@ extendImportTopLevel thing (L l it@ImportDecl{..})
     when alreadyImported $
       TransformT $ lift (Left $ thing <> " already imported")
 
-    let lie = reLocA $ L src $ IEName
-                                noExtField
-                                rdr
-        x = reLocA $ L top $ IEVar
-#if MIN_VERSION_ghc(9,8,0)
-                               Nothing -- no deprecated
-#else
-                               noExtField
-#endif
-                               lie
-#if MIN_VERSION_ghc(9,9,0)
-                               Nothing
-#endif
+    let lie = reLocA $ L src $ IEName noExtField rdr
+        x = ieVar lie
 
     if x `elem` lies
       then TransformT $ lift (Left $ thing <> " already imported")
@@ -549,22 +538,10 @@ extendHiding symbol (L l idecls) df = do
       Left "Unable to extend the hiding list of an explicit import list"
   let hasSibling = not $ null lies
   src <- uniqueSrcSpanT
-  top <- uniqueSrcSpanT
   rdr <- liftParseAST df symbol
   rdr <- pure $ modifyAnns rdr $ addParens (isOperator $ unLoc rdr)
-  let lie = reLocA $ L src $ IEName
-                               noExtField
-                               rdr
-      x = reLocA $ L top $ IEVar
-#if MIN_VERSION_ghc(9,7,0)
-                             Nothing
-#else
-                             noExtField
-#endif
-                             lie
-#if MIN_VERSION_ghc(9,9,0)
-                             Nothing
-#endif
+  let lie = reLocA $ L src $ IEName noExtField rdr
+      x = ieVar lie
   x <- pure $ if hasSibling then first addComma x else x
   lies <- pure $ over _head (`setEntryDP` SameLine 1) lies
   return $ L l idecls{ideclImportList = Just (EverythingBut, L l' $ x : lies)}
