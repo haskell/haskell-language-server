@@ -29,6 +29,7 @@ import           Control.Monad.Trans.Except                        (ExceptT (Exc
 import           Control.Monad.Trans.Maybe
 import           Data.Char
 import qualified Data.DList                                        as DL
+import qualified Data.Foldable                                     as Foldable
 import           Data.Function
 import qualified Data.Generics                                     as SYB
 import qualified Data.HashMap.Strict                               as Map
@@ -370,11 +371,7 @@ findSigOfBinds range = go
         case unLoc <$> findDeclContainingLoc (_start range) lsigs of
           Just sig' -> Just sig'
           Nothing -> do
-#if MIN_VERSION_ghc(9,11,0)
-            lHsBindLR <- findDeclContainingLoc (_start range) binds
-#else
-            lHsBindLR <- findDeclContainingLoc (_start range) (bagToList binds)
-#endif
+            lHsBindLR <- findDeclContainingLoc (_start range) (Foldable.toList binds)
             findSigOfBind range (unLoc lHsBindLR)
     go _ = Nothing
 
@@ -705,12 +702,7 @@ suggestDeleteUnusedBinding
         indexedContent
         name
         (L _ Match{m_grhss=GRHSs{grhssLocalBinds, grhssGRHSs}}) = do
-        let emptyBag bag =
-#if MIN_VERSION_ghc(9,11,0)
-                null bag
-#else
-                isEmptyBag bag
-#endif
+        let emptyBag bag = null bag
             go bag lsigs =
                   if emptyBag bag
                   then []
