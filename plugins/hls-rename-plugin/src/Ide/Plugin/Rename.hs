@@ -40,13 +40,12 @@ import           Development.IDE.Core.Service              hiding (Log)
 import           Development.IDE.Core.Shake                hiding (Log)
 import           Development.IDE.GHC.Compat
 import           Development.IDE.GHC.Compat.ExactPrint     hiding
-                                                           (noAnnSrcSpanDP,
-                                                            noAnnSrcSpanDP0,
+                                                           (noAnnSrcSpanDP0,
                                                             noAnnSrcSpanDP1)
 import           Development.IDE.GHC.Error
 import           Development.IDE.GHC.ExactPrint            hiding (Log)
 import qualified Development.IDE.GHC.ExactPrint            as E
-import           Development.IDE.GHC.ExactPrint.Annotation (epl, noAnnSrcSpanDP,
+import           Development.IDE.GHC.ExactPrint.Annotation (epl,
                                                             noAnnSrcSpanDP0,
                                                             noAnnSrcSpanDP1,
                                                             parenthesizeName)
@@ -57,8 +56,7 @@ import           Development.IDE.Plugin.CodeAction
 import           Development.IDE.Spans.AtPoint
 import           Development.IDE.Types.HscEnvEq            (HscEnvEq (hscEnv))
 import           Development.IDE.Types.Location
-import           GHC                                       (DeltaPos (..),
-                                                            EpAnn (..),
+import           GHC                                       (EpAnn (..),
                                                             LocatedN,
                                                             SrcSpanAnnA,
                                                             emptyComments,
@@ -71,7 +69,8 @@ import           GHC                                       (AddEpAnn (..))
 #if MIN_VERSION_ghc(9,9,0)
 import           GHC                                       (EpaLocation)
 #else
-import           GHC                                       (SrcSpanAnn' (..),
+import           GHC                                       (DeltaPos (..),
+                                                            SrcSpanAnn' (..),
                                                             spanAsAnchor)
 #endif
 import           GHC.Iface.Ext.Types                       (ContextInfo (RecField),
@@ -405,7 +404,7 @@ type RecUpdField = LHsRecUpdField GhcPs
 -- | An unqualified name for a new node, printed where the node starts.
 newRdrName :: OccName -> LocatedN RdrName
 newRdrName occ = (if isSymOcc occ then parenthesizeName else id) $
-    L (noAnnSrcSpanDP (SameLine 0)) (mkRdrUnqual occ)
+    L noAnnSrcSpanDP0 (mkRdrUnqual occ)
 
 -- | The field of a new field binding, printed where the field binding starts.
 newFieldOcc :: LocatedN RdrName -> LFieldOcc GhcPs
