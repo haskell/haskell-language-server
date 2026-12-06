@@ -12,6 +12,7 @@ import           Development.IDE.GHC.Error                 (spanContainsRange)
 import           Development.IDE.GHC.ExactPrint            (modifyMgMatchesT',
                                                             modifySigWithM,
                                                             modifySmallestDeclWithM)
+import           Development.IDE.GHC.ExactPrint.Annotation (noAnnSrcSpanDP1)
 import           Development.IDE.Plugin.Plugins.Diagnostic
 import           GHC.Parser.Annotation                     (SrcSpanAnnA,
                                                             SrcSpanAnnN, noAnn)
@@ -19,7 +20,6 @@ import           Ide.Plugin.Error                          (PluginError (PluginI
 import           Ide.PluginUtils                           (makeDiffTextEdit)
 import           Language.Haskell.GHC.ExactPrint           (TransformT (..),
                                                             exactPrint,
-                                                            noAnnSrcSpanDP1,
                                                             runTransformT)
 import           Language.LSP.Protocol.Types
 
@@ -32,10 +32,7 @@ import           GHC.Parser.Annotation                     (TokenLocation (..))
 
 #if !MIN_VERSION_ghc(9,9,0)
 import           Development.IDE.GHC.Compat.ExactPrint     (makeDeltaAst)
-import           Development.IDE.GHC.ExactPrint            (genAnchor1)
-import           GHC.Parser.Annotation                     (EpAnn (..),
-                                                            SrcSpanAnn' (..),
-                                                            emptyComments)
+import           GHC.Parser.Annotation                     (SrcSpanAnn' (..))
 import           GHC.Types.SrcLoc                          (generatedSrcSpan)
 #endif
 
@@ -113,7 +110,7 @@ addArgToMatch name (L locMatch (Match xMatch ctxMatch pats rhs)) =
 #else
 addArgToMatch name (L locMatch (Match xMatch ctxMatch pats rhs)) =
   let unqualName = mkRdrUnqual $ mkVarOcc $ T.unpack name
-      newPat = L (noAnnSrcSpanDP1 generatedSrcSpan) $ VarPat NoExtField (noLocA unqualName)
+      newPat = L noAnnSrcSpanDP1 $ VarPat NoExtField (noLocA unqualName)
       indentRhs = id
    in (L locMatch (Match xMatch ctxMatch (pats <> [newPat]) (indentRhs rhs)), Prelude.length pats)
 #endif
@@ -192,8 +189,8 @@ hsTypeFromFunTypeAsList (args, res) =
 addTyHoleToTySigArg :: Int -> LHsSigType GhcPs -> LHsSigType GhcPs
 addTyHoleToTySigArg loc (L annHsSig (HsSig xHsSig tyVarBndrs lsigTy)) =
     let (args, res) = hsTypeToFunTypeAsList lsigTy
-#if MIN_VERSION_ghc(9,13,0)
         wildCardAnn = noAnnSrcSpanDP1
+#if MIN_VERSION_ghc(9,13,0)
         newArg =
           ( noAnn
           , noExtField
@@ -201,7 +198,6 @@ addTyHoleToTySigArg loc (L annHsSig (HsSig xHsSig tyVarBndrs lsigTy)) =
           , L wildCardAnn $ HsWildCardTy NoEpTok
           )
 #elif MIN_VERSION_ghc(9,9,0)
-        wildCardAnn = noAnnSrcSpanDP1
         newArg =
           ( noAnn
           , noExtField
@@ -213,7 +209,6 @@ addTyHoleToTySigArg loc (L annHsSig (HsSig xHsSig tyVarBndrs lsigTy)) =
 #endif
           )
 #else
-        wildCardAnn = SrcSpanAnn (EpAnn genAnchor1 (AnnListItem []) emptyComments) generatedSrcSpan
         arrowAnn = TokenLoc (epl 1)
         newArg =
           ( SrcSpanAnn mempty generatedSrcSpan
