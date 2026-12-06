@@ -25,7 +25,7 @@ import           Language.LSP.Protocol.Types
 
 -- See Note [Guidelines For Using CPP In GHCIDE Import Statements]
 
-#if MIN_VERSION_ghc(9,6,0) && !MIN_VERSION_ghc(9,9,0)
+#if !MIN_VERSION_ghc(9,9,0)
 import           GHC.Parser.Annotation                     (TokenLocation (..))
 import           Language.Haskell.GHC.ExactPrint           (d1)
 #endif
