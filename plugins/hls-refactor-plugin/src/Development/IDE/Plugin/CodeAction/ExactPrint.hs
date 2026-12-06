@@ -25,8 +25,7 @@ import qualified Data.Text                              as T
 import           Development.IDE.GHC.Compat             hiding (Annotation)
 import           Development.IDE.GHC.Error
 import           Development.IDE.GHC.ExactPrint
-import           Development.IDE.GHC.ExactPrint.Annotation (addParens, epl,
-                                                            modifyAnns)
+import           Development.IDE.GHC.ExactPrint.Annotation
 import           Development.IDE.GHC.Util
 import           Development.IDE.Spans.Common
 import           GHC.Exts                               (IsList (fromList))
@@ -44,7 +43,6 @@ import           GHC                                    (AnnContext (..),
                                                          EpAnn (..),
                                                          IsUnicodeSyntax (NormalSyntax),
                                                          NameAdornment (NameParens),
-                                                         TrailingAnn (AddCommaAnn),
                                                          emptyComments
 #if !MIN_VERSION_ghc(9,13,0)
                                                         , reAnnL
@@ -480,10 +478,6 @@ addCommaInImportList ::
 addCommaInImportList lies x =
     fixLast lies ++ [newItem]
   where
-    isTrailingAnnComma :: TrailingAnn -> Bool
-    isTrailingAnnComma (AddCommaAnn _) = True
-    isTrailingAnnComma _ = False
-
     -- check if there is an existing trailing comma
     existingTrailingComma = fromMaybe False $ do
         L lastItemSrcAnn _ <- lastMaybe lies
@@ -495,7 +489,7 @@ addCommaInImportList lies x =
             EpAnn _ lastItemAnn _ -> pure lastItemAnn
             _ -> Nothing
 #endif
-        pure $ any isTrailingAnnComma (lann_trailing lastItemAnn)
+        pure $ any isCommaAnn (lann_trailing lastItemAnn)
 
     hasSibling = not $ null lies
 
