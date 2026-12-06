@@ -12,6 +12,7 @@ import           Control.Monad.Extra              (mapMaybeM)
 import           Control.Monad.IO.Class           (liftIO)
 import           Control.Monad.Trans.Maybe        (runMaybeT)
 import           Data.Aeson
+import           Data.Foldable                    (toList)
 import qualified Data.IntMap                      as IntMap
 import           Data.Maybe                       (fromMaybe, listToMaybe,
                                                    mapMaybe, maybeToList)
@@ -21,7 +22,6 @@ import           Development.IDE
 import           Development.IDE.Core.PluginUtils (useMT)
 import qualified Development.IDE.Core.Shake       as Shake
 import           Development.IDE.GHC.Compat       hiding (newUnique, (<+>))
-import           Development.IDE.GHC.Compat.Util  (bagToList)
 import           Development.IDE.Graph.Classes
 import           GHC.Generics
 import           Ide.Plugin.Class.Utils
@@ -183,11 +183,7 @@ getInstanceBindLensRule recorder = do
 
         getBindSpanWithoutSig :: ClsInstDecl GhcRn -> [BindInfo]
         getBindSpanWithoutSig ClsInstDecl{..} =
-            let bindNames = mapMaybe go $
-#if !MIN_VERSION_ghc(9,11,0)
-                              bagToList
-#endif
-                                cid_binds
+            let bindNames = mapMaybe go $ toList cid_binds
                 go (L l bind) = case bind of
                     FunBind{..}
                       -- `Generated` tagged for Template Haskell,
