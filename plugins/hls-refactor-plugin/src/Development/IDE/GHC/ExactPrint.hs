@@ -63,8 +63,7 @@ import           Development.IDE.GHC.Compat              hiding (parseImport,
                                                           parsePattern,
                                                           parseType)
 import           Development.IDE.GHC.Compat.ExactPrint
-import           Development.IDE.GHC.ExactPrint.Annotation (epl,
-                                                            removeTrailingCommaAnn)
+import           Development.IDE.GHC.ExactPrint.Annotation
 import           Development.IDE.Graph                   (RuleResult, Rules)
 import           Development.IDE.Graph.Classes
 import           Generics.SYB
@@ -531,11 +530,7 @@ modifySigWithM queryId f a = do
                   let matchedId' = L (setAnchor genAnchor0 $ removeTrailingAnns annMatchedId) matchedId
                       matchedIdSig =
                         let sig' = SigD xsig (TypeSig xTypeSig [matchedId'] (HsWC xHsWc newSig))
-                            epAnn = bool (noAnnSrcSpanDP
-#if !MIN_VERSION_ghc(9,9,0)
-                                            generatedSrcSpan
-#endif
-                                            (DifferentLine 1 0))
+                            epAnn = bool (noAnnSrcSpanDP (DifferentLine 1 0))
                                          annSigD (null otherIds)
                         in L epAnn sig'
                       otherSig = case otherIds of
