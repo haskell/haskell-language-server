@@ -950,6 +950,80 @@ removeImportTests = testGroup "remove import actions"
             , "main = B"
             ]
       liftIO $ expectedContentAfterAction @=? contentAfterAction
+  , testSession "redundant only constructor import" $ do
+      let contentA = T.unlines
+            [ "module ModuleA where"
+            , "data D = A | B"
+            ]
+      _docA <- createDoc "ModuleA.hs" "haskell" contentA
+      let contentB = T.unlines
+            [ "{-# OPTIONS_GHC -Wunused-imports #-}"
+            , "module ModuleB where"
+            , "import ModuleA (D(A))"
+            , "f :: D -> D"
+            , "f = id"
+            ]
+      docB <- createDoc "ModuleB.hs" "haskell" contentB
+      _ <- waitForDiagnostics
+      action <- pickActionWithTitle "Remove A from import" =<< getCodeActions docB (R 2 16 2 20)
+      executeCodeAction action
+      contentAfterAction <- documentContents docB
+      let expectedContentAfterAction = T.unlines
+            [ "{-# OPTIONS_GHC -Wunused-imports #-}"
+            , "module ModuleB where"
+            , "import ModuleA (D)"
+            , "f :: D -> D"
+            , "f = id"
+            ]
+      liftIO $ expectedContentAfterAction @=? contentAfterAction
+  , testSession "redundant all constructors import" $ do
+      let contentA = T.unlines
+            [ "module ModuleA where"
+            , "data D = A | B"
+            , "data E = E"
+            ]
+      _docA <- createDoc "ModuleA.hs" "haskell" contentA
+      let contentB = T.unlines
+            [ "{-# OPTIONS_GHC -Wunused-imports #-}"
+            , "module ModuleB where"
+            , "import ModuleA (D (A, B), E (E))"
+            , "f :: D -> E"
+            , "f _ = E"
+            ]
+      docB <- createDoc "ModuleB.hs" "haskell" contentB
+      _ <- waitForDiagnostics
+      action <- pickActionWithTitle "Remove A, B from import" =<< getCodeActions docB (R 2 16 2 25)
+      executeCodeAction action
+      contentAfterAction <- documentContents docB
+      let expectedContentAfterAction = T.unlines
+            [ "{-# OPTIONS_GHC -Wunused-imports #-}"
+            , "module ModuleB where"
+            , "import ModuleA (D, E (E))"
+            , "f :: D -> E"
+            , "f _ = E"
+            ]
+      liftIO $ expectedContentAfterAction @=? contentAfterAction
+  , testSession "remove all with an only constructor" $ do
+      let content = T.unlines
+            [ "{-# OPTIONS_GHC -Wunused-imports #-}"
+            , "module ModuleA where"
+            , "import Prelude (IO, print, Int, ($), pure, Maybe(Just))"
+            , "main :: IO ()"
+            , "main = print $ (pure 3 :: Maybe Int)"
+            ]
+      doc <- createDoc "ModuleA.hs" "haskell" content
+      _ <- waitForDiagnostics
+      action <- pickActionWithTitle "Remove all redundant imports" =<< getAllCodeActions doc
+      executeCodeAction action
+      contentAfterAction <- documentContents doc
+      let expectedContentAfterAction = T.unlines
+            [ "{-# OPTIONS_GHC -Wunused-imports #-}"
+            , "module ModuleA where"
+            , "import Prelude (IO, print, Int, ($), pure, Maybe)"
+            , "main :: IO ()"
+            , "main = print $ (pure 3 :: Maybe Int)"
+            ]
+      liftIO $ expectedContentAfterAction @=? contentAfterAction
   , testSession "import containing the identifier Strict" $ do
       let contentA = T.unlines
             [ "module Strict where"
