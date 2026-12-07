@@ -331,11 +331,7 @@ captureSplicesAndDeps TypecheckHelpers{..} env k = do
                                          , moduleUnitId mod `elem` home_unit_ids -- Only care about stuff from the home package set
                                          ]
                  home_unit_ids =
-#if MIN_VERSION_ghc(9,13,0)
-                    map fst (unitEnv_assocs $ hsc_HUG hsc_env)
-#else
                     map fst (hugElts $ hsc_HUG hsc_env)
-#endif
                  mods_transitive = getTransitiveMods hsc_env needed_mods
 
                  -- If we don't support multiple home units, ModuleNames are sufficient because all the units will be the same
