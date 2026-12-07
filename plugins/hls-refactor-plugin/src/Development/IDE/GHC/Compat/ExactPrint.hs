@@ -5,9 +5,15 @@ module Development.IDE.GHC.Compat.ExactPrint
     ( module ExactPrint
     , printA
     , transformA
+    -- * noAnn helpers that work across exactprint versions
+    , noAnnSrcSpanDP
+    , noAnnSrcSpanDP0
+    , noAnnSrcSpanDP1
     ) where
 
-import           Language.Haskell.GHC.ExactPrint as ExactPrint hiding (noAnnSrcSpanDP)
+import           Language.Haskell.GHC.ExactPrint as ExactPrint hiding (noAnnSrcSpanDP, noAnnSrcSpanDP0, noAnnSrcSpanDP1)
+
+import           Development.IDE.GHC.ExactPrint.Annotation (noAnnSrcSpanDP, noAnnSrcSpanDP0, noAnnSrcSpanDP1)
 
 printA :: (ExactPrint ast) => ast -> String
 printA ast = exactPrint ast

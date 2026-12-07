@@ -8,19 +8,16 @@ import           Data.Char                                 (isUpper)
 import           Data.Either.Extra                         (maybeToEither)
 import qualified Data.Text                                 as T
 import           Development.IDE.GHC.Compat
+import           Development.IDE.GHC.Compat.ExactPrint
 import           Development.IDE.GHC.Error                 (spanContainsRange)
 import           Development.IDE.GHC.ExactPrint            (modifyMgMatchesT',
                                                             modifySigWithM,
                                                             modifySmallestDeclWithM)
-import           Development.IDE.GHC.ExactPrint.Annotation (noAnnSrcSpanDP1)
 import           Development.IDE.Plugin.Plugins.Diagnostic
 import           GHC.Parser.Annotation                     (SrcSpanAnnA,
                                                             SrcSpanAnnN, noAnn)
 import           Ide.Plugin.Error                          (PluginError (PluginInternalError))
 import           Ide.PluginUtils                           (makeDiffTextEdit)
-import           Language.Haskell.GHC.ExactPrint           (TransformT (..), d1,
-                                                            exactPrint,
-                                                            runTransformT)
 import           Language.LSP.Protocol.Types
 
 -- See Note [Guidelines For Using CPP In GHCIDE Import Statements]
@@ -36,7 +33,6 @@ import           GHC.Types.SrcLoc                          (generatedSrcSpan)
 import           GHC                                       (DeltaPos (..),
                                                             EpUniToken (..),
                                                             IsUnicodeSyntax (NormalSyntax))
-import           Language.Haskell.GHC.ExactPrint           (setEntryDP)
 #endif
 
 #if MIN_VERSION_ghc(9,11,0)

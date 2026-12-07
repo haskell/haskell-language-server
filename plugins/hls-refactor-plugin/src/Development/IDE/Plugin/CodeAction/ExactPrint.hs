@@ -31,7 +31,7 @@ import           Development.IDE.GHC.Util
 import           Development.IDE.Spans.Common
 import           GHC.Exts                               (IsList (fromList))
 import           GHC.Stack                              (HasCallStack)
-import           Language.Haskell.GHC.ExactPrint hiding (noAnnSrcSpanDP0)
+import           Development.IDE.GHC.Compat.ExactPrint
 import           Language.LSP.Protocol.Types
 
 import           Control.Lens                           (_head, _last, over)
