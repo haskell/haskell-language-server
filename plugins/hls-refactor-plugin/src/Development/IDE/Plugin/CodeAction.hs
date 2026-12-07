@@ -979,11 +979,9 @@ suggestExtendImport :: ExportsMap -> ParsedSource -> Diagnostic -> [(T.Text, Cod
 suggestExtendImport exportsMap (L _ HsModule {hsmodImports}) Diagnostic{_range=_range,..}
     | Just [binding, mod, srcspan] <-
       matchRegexUnifySpaces _message
-#if MIN_VERSION_ghc(9,7,0)
-      "Add ‘([^’]*)’ to the import list in the import of ‘([^’]*)’ *\\(at (.*)\\)\\."
-#else
-      "Perhaps you want to add ‘([^’]*)’ to the import list in the import of ‘([^’]*)’ *\\((.*)\\)\\."
-#endif
+      (if ghcVersion >= GHC98
+        then "Add ‘([^’]*)’ to the import list in the import of ‘([^’]*)’ *\\(at (.*)\\)\\."
+        else "Perhaps you want to add ‘([^’]*)’ to the import list in the import of ‘([^’]*)’ *\\((.*)\\)\\.")
     = suggestions hsmodImports binding mod srcspan
     | Just (binding, mod_srcspan) <-
       matchRegExMultipleImports _message
@@ -1235,11 +1233,9 @@ suggestFixConstructorImport Diagnostic{_range=_range,..}
     -- ‘A’.
   | Just [constructor, typ] <-
     matchRegexUnifySpaces _message
-#if MIN_VERSION_ghc(9,7,0)
-    "an item called ‘([^’]*)’ is exported, but it is a data constructor of ‘([^’]*)’"
-#else
-    "‘([^’]*)’ is a data constructor of ‘([^’]*)’ To import it use"
-#endif
+    (if ghcVersion >= GHC98
+      then "an item called ‘([^’]*)’ is exported, but it is a data constructor of ‘([^’]*)’"
+      else "‘([^’]*)’ is a data constructor of ‘([^’]*)’ To import it use")
   = let fixedImport = typ <> "(" <> constructor <> ")"
     in [("Fix import of " <> fixedImport, TextEdit _range fixedImport)]
   | otherwise = []
@@ -1481,11 +1477,9 @@ suggestNewImport df packageExportsMap ps fileContents Diagnostic{..}
         <&> T.pack . moduleNameString . unLoc
   , Just (range, indent) <- newImportInsertRange ps fileContents
   , extendImportSuggestions <- matchRegexUnifySpaces msg
-#if MIN_VERSION_ghc(9,7,0)
-    "Add ‘[^’]*’ to the import list in the import of ‘([^’]*)’"
-#else
-    "Perhaps you want to add ‘[^’]*’ to the import list in the import of ‘([^’]*)’"
-#endif
+    (if ghcVersion >= GHC98
+      then "Add ‘[^’]*’ to the import list in the import of ‘([^’]*)’"
+      else "Perhaps you want to add ‘[^’]*’ to the import list in the import of ‘([^’]*)’")
   = let qis = qualifiedImportStyle df
         suggestions = nubSortBy simpleCompareImportSuggestion
           (constructNewImportSuggestions packageExportsMap (qual <|> qual', thingMissing) extendImportSuggestions qis) in
@@ -2035,11 +2029,9 @@ regExImports msg
     , Just srcspans' <- allMatchRegex msg
     -- This regex has to be able to deal both with single-line srcpans like "(/path/to/File.hs:2:1-18)"
     -- as well as multi-line srcspans like "(/path/to/File.hs:(3,1)-(5,2))"
-#if MIN_VERSION_ghc(9,7,0)
-                          "\\(at ([^:]+:[^ ]+)\\)"
-#else
-                          "\\(([^:]+:[^ ]+)\\)"
-#endif
+    (if ghcVersion >= GHC98
+      then "\\(at ([^:]+:[^ ]+)\\)"
+      else "\\(([^:]+:[^ ]+)\\)")
     , mods <- [mod | [_,mod] <- mods']
     , srcspans <- [srcspan | [_,srcspan] <- srcspans']
       -- check we have matching pairs like (Data.Map, (app/src.hs:1:2-18))
@@ -2050,11 +2042,10 @@ regExImports msg
 
 matchRegExMultipleImports :: T.Text -> Maybe (T.Text, [(T.Text, T.Text)])
 matchRegExMultipleImports message = do
-#if MIN_VERSION_ghc(9,7,0)
-  let pat = T.pack "Add ‘([^’]*)’ to one of these import lists: *(‘.*\\))$"
-#else
-  let pat = T.pack "Perhaps you want to add ‘([^’]*)’ to one of these import lists: *(‘.*\\))$"
-#endif
+  let pat = T.pack $
+        if ghcVersion >= GHC98
+          then "Add ‘([^’]*)’ to one of these import lists: *(‘.*\\))$"
+          else "Perhaps you want to add ‘([^’]*)’ to one of these import lists: *(‘.*\\))$"
   (binding, imports) <- case matchRegexUnifySpaces message pat of
                             Just [x, xs] -> Just (x, xs)
                             _            -> Nothing
