@@ -202,9 +202,7 @@ getClassInstancesRule recorder = do
         (hscEnv -> hsc) <- useMT GhcSession nfp
         (_, mInfos) <- liftIO $
             initTcWithGbl hsc gblEnv ghostSpan
-#if MIN_VERSION_ghc(9,7,0)
               $ liftZonkM
-#endif
               $ mkInfos gblEnv
         pure $ ClassInstancesResult $ RangeMap.fromList'
             $ mapMaybe (\i -> (,i) <$> srcSpanToRange (instSpan i)) (fromMaybe [] mInfos)
