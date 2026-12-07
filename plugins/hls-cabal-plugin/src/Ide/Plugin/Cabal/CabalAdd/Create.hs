@@ -38,12 +38,11 @@ import           Distribution.Simple.BuildTarget               (readBuildTargets
 import           Distribution.Simple.Errors                    (CabalException)
 import           Distribution.Simple.Utils                     (VerboseException)
 #endif
-import           Distribution.Verbosity                        (silent,
-                                                                verboseNoStderr)
 import           Ide.Logger
 import           Ide.Plugin.Cabal.CabalAdd.CodeAction          (buildInfoToHsSourceDirs,
                                                                 mkModuleInsertionConfig,
-                                                                mkStanzaItems)
+                                                                mkStanzaItems,
+                                                                verboseNoStderrSilent)
 import           Ide.Plugin.Cabal.CabalAdd.Rename              (resolveBuildInfoE,
                                                                 toRelativeModulePathE)
 import           Ide.Plugin.Cabal.CabalAdd.Types               hiding (Log)
@@ -210,7 +209,7 @@ isModuleDeclaredE pd cabalFilePath haskellFilePath = do
 #else
     $ try @IOError
 #endif
-    $ readBuildTargets (verboseNoStderr silent) pd [haskellFileRelativePath]
+    $ readBuildTargets verboseNoStderrSilent pd [haskellFileRelativePath]
   case buildTargetsM of
     Left _ -> pure False
     Right buildTargets -> do

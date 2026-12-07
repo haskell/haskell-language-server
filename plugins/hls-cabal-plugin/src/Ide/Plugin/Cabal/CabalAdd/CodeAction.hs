@@ -1,4 +1,5 @@
 {-# LANGUAGE AllowAmbiguousTypes   #-}
+{-# LANGUAGE CPP                   #-}
 {-# LANGUAGE DeriveAnyClass        #-}
 {-# LANGUAGE DerivingStrategies    #-}
 {-# LANGUAGE ExplicitNamespaces    #-}
@@ -24,8 +25,13 @@ import           Distribution.Simple.BuildTarget               (BuildTarget,
                                                                 buildTargetComponentName,
                                                                 readBuildTargets)
 import           Distribution.Utils.Path                       (getSymbolicPath)
-import           Distribution.Verbosity                        (silent,
+import           Distribution.Verbosity                        (Verbosity,
+                                                                silent,
                                                                 verboseNoStderr)
+#if MIN_VERSION_Cabal(3,18,0)
+import           Distribution.Verbosity                        (defaultVerbosityHandles,
+                                                                mkVerbosity)
+#endif
 import           Ide.Logger
 import           Ide.Plugin.Cabal.CabalAdd.Types
 import           Ide.Plugin.Cabal.Completion.Completer.Module  (fpToExposedModulePath)
@@ -300,7 +306,14 @@ addDependencySuggestCodeAction plId verTxtDocId suggestions haskellFilePath caba
 getBuildTargets :: PackageDescription -> FilePath -> FilePath -> IO [BuildTarget]
 getBuildTargets pd cabalFilePath haskellFilePath = do
   let haskellFileRelativePath = makeRelative (dropFileName cabalFilePath) haskellFilePath
-  readBuildTargets (verboseNoStderr silent) pd [haskellFileRelativePath]
+  readBuildTargets verboseNoStderrSilent pd [haskellFileRelativePath]
+
+verboseNoStderrSilent :: Verbosity
+verboseNoStderrSilent =
+#if MIN_VERSION_Cabal(3,18,0)
+  mkVerbosity defaultVerbosityHandles $
+#endif
+    verboseNoStderr silent
 
 {- | Gives a mentioned number of @(dependency, version)@ pairs
 found in the "hidden package" diagnostic message.
