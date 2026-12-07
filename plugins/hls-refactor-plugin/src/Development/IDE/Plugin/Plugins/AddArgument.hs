@@ -18,7 +18,7 @@ import           GHC.Parser.Annotation                     (SrcSpanAnnA,
                                                             SrcSpanAnnN, noAnn)
 import           Ide.Plugin.Error                          (PluginError (PluginInternalError))
 import           Ide.PluginUtils                           (makeDiffTextEdit)
-import           Language.Haskell.GHC.ExactPrint           (TransformT (..),
+import           Language.Haskell.GHC.ExactPrint           (TransformT (..), d1,
                                                             exactPrint,
                                                             runTransformT)
 import           Language.LSP.Protocol.Types
@@ -26,13 +26,9 @@ import           Language.LSP.Protocol.Types
 -- See Note [Guidelines For Using CPP In GHCIDE Import Statements]
 
 #if !MIN_VERSION_ghc(9,9,0)
-import           GHC.Parser.Annotation                     (TokenLocation (..))
-import           Language.Haskell.GHC.ExactPrint           (d1)
-#endif
-
-#if !MIN_VERSION_ghc(9,9,0)
 import           Development.IDE.GHC.Compat.ExactPrint     (makeDeltaAst)
-import           GHC.Parser.Annotation                     (SrcSpanAnn' (..))
+import           GHC.Parser.Annotation                     (SrcSpanAnn' (..),
+                                                            TokenLocation (..))
 import           GHC.Types.SrcLoc                          (generatedSrcSpan)
 #endif
 
@@ -40,7 +36,7 @@ import           GHC.Types.SrcLoc                          (generatedSrcSpan)
 import           GHC                                       (DeltaPos (..),
                                                             EpUniToken (..),
                                                             IsUnicodeSyntax (NormalSyntax))
-import           Language.Haskell.GHC.ExactPrint           (d1, setEntryDP)
+import           Language.Haskell.GHC.ExactPrint           (setEntryDP)
 #endif
 
 #if MIN_VERSION_ghc(9,11,0)
