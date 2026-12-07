@@ -22,7 +22,6 @@ module Development.IDE.GHC.ExactPrint
       modifyMgMatchesT,
       modifyMgMatchesT',
       modifySigWithM,
-      genAnchor1,
       setPrecedingLines,
       addParensToCtxt,
       -- * Helper function
@@ -551,13 +550,9 @@ modifySigWithM queryId f a = do
 genAnchor0 :: Anchor
 genAnchor0 = generatedAnchor m0
 
-genAnchor1 :: Anchor
-genAnchor1 = generatedAnchor m1
-
 #if MIN_VERSION_ghc(9,9,0)
-m0, m1 :: DeltaPos
+m0 :: DeltaPos
 m0 = SameLine 0
-m1 = SameLine 1
 #endif
 
 
