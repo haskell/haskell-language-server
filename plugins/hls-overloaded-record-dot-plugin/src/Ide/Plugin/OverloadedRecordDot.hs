@@ -47,11 +47,8 @@ import           Development.IDE.GHC.Compat           (Extension (OverloadedReco
                                                        getLoc, hs_valds,
                                                        parenthesizeHsExpr,
                                                        pattern RealSrcSpan,
-                                                       renamedGroup, unLoc
-#if __GLASGOW_HASKELL__ >= 913
-                                                       , unLocWithUserRdr
-#endif
-                                                       )
+                                                       renamedGroup, unLoc,
+                                                       unLocWithUserRdr)
 import           Development.IDE.GHC.Util             (getExtensions,
                                                        printOutputable)
 import           Development.IDE.Graph                (RuleResult)
@@ -302,19 +299,14 @@ getRecSels e@(unLoc -> HsApp _ se@(unLoc -> HsRecSel _ _) re) =
 #endif
 -- Record selection where the field is being applied with the "$" operator:
 -- "selector $ record"
-#if __GLASGOW_HASKELL__ >= 913
+#if __GLASGOW_HASKELL__ >= 911
 getRecSels e@(unLoc -> OpApp _ se@(unLoc -> XExpr (HsRecSelRn _))
                         (unLoc -> HsVar _ (unLocWithUserRdr -> d)) re) | d == dollarName =
     ( [ RecordSelectorExpr (realSrcSpanToRange realSpan')  se re
       | RealSrcSpan realSpan' _ <- [ getLoc e ] ], False )
-#elif __GLASGOW_HASKELL__ >= 911
-getRecSels e@(unLoc -> OpApp _ se@(unLoc -> XExpr (HsRecSelRn _))
-                        (unLoc -> HsVar _ (unLoc -> d)) re) | d == dollarName =
-    ( [ RecordSelectorExpr (realSrcSpanToRange realSpan')  se re
-      | RealSrcSpan realSpan' _ <- [ getLoc e ] ], False )
 #else
 getRecSels e@(unLoc -> OpApp _ se@(unLoc -> HsRecSel _ _)
-                        (unLoc -> HsVar _ (unLoc -> d)) re) | d == dollarName =
+                        (unLoc -> HsVar _ (unLocWithUserRdr -> d)) re) | d == dollarName =
     ( [ RecordSelectorExpr (realSrcSpanToRange realSpan')  se re
       | RealSrcSpan realSpan' _ <- [ getLoc e ] ], False )
 #endif
