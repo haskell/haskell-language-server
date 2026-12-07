@@ -1,13 +1,18 @@
+{-# LANGUAGE CPP               #-}
 {-# LANGUAGE OverloadedStrings #-}
 module Ide.Plugin.Cabal.Parse
 ( parseCabalFileContents
 , readCabalFields
 ) where
 
+import           Data.Bifunctor                               (bimap, first)
 import qualified Data.ByteString                              as BS
 import           Data.List.NonEmpty                           (NonEmpty (..))
 import           Distribution.Fields                          (PError (..),
                                                                PWarning (..))
+#if MIN_VERSION_Cabal_syntax(3,18,0)
+import           Distribution.Fields                          (perror, pwarning)
+#endif
 import           Distribution.Fields.ParseResult              (runParseResult)
 import           Distribution.PackageDescription.Parsec       (parseGenericPackageDescription)
 import           Distribution.Types.GenericPackageDescription (GenericPackageDescription (..))
@@ -24,7 +29,16 @@ parseCabalFileContents
   :: BS.ByteString -- ^ UTF-8 encoded bytestring
   -> ([PWarning], Either (Maybe Version, NonEmpty PError) GenericPackageDescription)
 parseCabalFileContents bs =
-  runParseResult (parseGenericPackageDescription bs)
+  bimap (fmap toPWarning) (first (fmap (fmap toPError))) $
+    runParseResult (parseGenericPackageDescription bs)
+  where
+#if MIN_VERSION_Cabal_syntax(3,18,0)
+    toPError = perror
+    toPWarning = pwarning
+#else
+    toPError = id
+    toPWarning = id
+#endif
 
 readCabalFields ::
   NormalizedFilePath ->
