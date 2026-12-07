@@ -443,13 +443,8 @@ getBinds nfp = do
         XValBindsLR (NValBinds binds _sigs :: NHsValBindsLR GhcRn) ->
           pure
             [ decl
-#if MIN_VERSION_ghc(9,11,0)
             | (_, listBinds) <- binds
-            , L _ decl <- listBinds
-#else
-            | (_, bagBinds) <- binds
-            , L _ decl <- bagToList bagBinds
-#endif
+            , L _ decl <- toList listBinds
             ]
       pure (tmrModSummary tm, topLevelBinds, posMapping, hs_ruleds, hs_tyclds)
 
