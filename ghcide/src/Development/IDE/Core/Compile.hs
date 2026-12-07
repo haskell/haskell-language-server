@@ -1101,11 +1101,7 @@ mergeEnvs env mg dep_info ms extraMods envs = do
                                Just fs -> let ml = fromJust $ do
                                                     id <- lookupPathToId (depPathIdMap dep_info) fs
                                                     artifactModLocation (idToModLocation (depPathIdMap dep_info) id)
-#if MIN_VERSION_ghc(9,13,0)
                                           in pure $ Just $ InstalledFound ml
-#else
-                                          in pure $ Just $ InstalledFound ml im
-#endif
                         else lookupFinderCache (hsc_FC env) im
                   }
             }
