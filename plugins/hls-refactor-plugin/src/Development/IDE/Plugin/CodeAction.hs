@@ -702,12 +702,7 @@ suggestDeleteUnusedBinding
         indexedContent
         name
         (L _ Match{m_grhss=GRHSs{grhssLocalBinds, grhssGRHSs}}) = do
-        let emptyBag bag = null bag
-            go bag lsigs =
-                  if emptyBag bag
-                  then []
-                  else concatMap (findRelatedSpanForHsBind indexedContent name lsigs) bag
-
+        let go bag lsigs = concatMap (findRelatedSpanForHsBind indexedContent name lsigs) bag
             findLetBinds :: SYB.GenericQ (DL.DList (HsLocalBinds GhcPs))
             findLetBinds = SYB.everything mappend (mempty `SYB.mkQ` letBinds)
               where
