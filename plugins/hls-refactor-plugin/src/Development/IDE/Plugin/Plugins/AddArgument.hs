@@ -144,11 +144,7 @@ addArgumentAction :: ParsedModule -> Range -> T.Text -> Maybe T.Text -> Either P
 addArgumentAction (ParsedModule _ moduleSrc _) range name _typ = do
     (newSource, _, _) <- runTransformT $ do
       (moduleSrc', join -> matchedDeclNameMay) <- addNameAsLastArgOfMatchingDecl
-#if MIN_VERSION_ghc(9,9,0)
-        moduleSrc
-#else
-        (makeDeltaAst moduleSrc)
-#endif
+        (if ghcVersion >= GHC910 then moduleSrc else makeDeltaAst moduleSrc)
       case matchedDeclNameMay of
           Just (matchedDeclName, numPats) -> modifySigWithM (unLoc matchedDeclName) (addTyHoleToTySigArg numPats) moduleSrc'
           Nothing -> pure moduleSrc'

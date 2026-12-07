@@ -85,6 +85,7 @@ import           GHC.Iface.Ext.Types                               (ContextInfo 
                                                                     IdentifierDetails (..))
 import qualified GHC.LanguageExtensions                            as Lang
 
+import           Development.IDE.GHC.Compat.ExactPrint
 import           GHC.Tc.Errors.Types                               (ShadowedNameProvenance (..))
 import           Ide.Logger                                        hiding
                                                                    (group)
@@ -123,7 +124,6 @@ import           Text.Regex.TDFA                                   ((=~))
 #endif
 
 #if !MIN_VERSION_ghc(9,9,0)
-import           Development.IDE.GHC.Compat.ExactPrint             (makeDeltaAst)
 import           GHC                                               (AddEpAnn (AddEpAnn),
                                                                     Anchor (anchor_op),
                                                                     AnchorOperation (..),
@@ -273,11 +273,7 @@ extendImportHandler' ideState ExtendImport {..}
             fmap (nfp,) $ liftEither $
               rewriteToWEdit df doc $
                   extendImport (T.unpack <$> thingParent) (T.unpack newThing)
-#if MIN_VERSION_ghc(9,9,0)
-                    imp
-#else
-                    (makeDeltaAst imp)
-#endif
+                    (if ghcVersion >= GHC910 then imp else makeDeltaAst imp)
 
         Nothing -> do
             let qns = (,) <$> importQual <*> Just (qualifiedImportStyle df)
@@ -1295,11 +1291,7 @@ suggestConstraint (Just hscEnv) (Just tmr) ps fd =
         . _TcRnSolverReport . _1 . reportContentL . _CouldNotDeducePred of
     Nothing -> []
     Just mc ->
-#if MIN_VERSION_ghc(9,9,0)
-      let parsedSource = ps in
-#else
-      let parsedSource = makeDeltaAst ps in
-#endif
+      let parsedSource = if ghcVersion >= GHC910 then ps else makeDeltaAst ps in
       -- The error site sits in exactly one of the two, so at most one fires.
       suggestFunctionConstraint parsedSource diag mc
         ++ suggestInstanceConstraint parsedSource diag mc

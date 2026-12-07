@@ -28,11 +28,9 @@ makeEditText :: Monad m => ParsedModule -> DynFlags -> AddMinimalMethodsParams -
 makeEditText pm df AddMinimalMethodsParams{..} = do
     mDecls <- MaybeT . pure $ traverse (makeMethodDecl df) methodGroup
     let ps =
-#if !MIN_VERSION_ghc(9,10,0) || MIN_VERSION_ghc(9,11,0)
-            makeDeltaAst $
-#endif
-                pm_parsed_source pm
-
+          if ghcVersion == GHC910
+            then pm_parsed_source pm
+            else makeDeltaAst (pm_parsed_source pm)
         old = T.pack $ exactPrint ps
 #if MIN_VERSION_ghc_exactprint(1,10,0)
         ps' = addMethodDecls ps mDecls range withSig

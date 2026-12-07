@@ -152,11 +152,7 @@ getAnnotatedParsedSourceRule recorder = define (cmapWithPrio LogShake recorder) 
 
 annotateParsedSource :: ParsedModule -> ParsedSource
 annotateParsedSource (ParsedModule _ ps _) =
-#if MIN_VERSION_ghc(9,9,0)
-    ps
-#else
-    (makeDeltaAst ps)
-#endif
+  if ghcVersion >= GHC910 then ps else makeDeltaAst ps
 
 #if MIN_VERSION_ghc(9,11,0)
 type Anchor = EpaLocation
@@ -711,11 +707,7 @@ annotateDecl dflags ast = do
     uniq <- show <$> uniqueSrcSpanT
     let rendered = render dflags ast
     expr' <- TransformT $ lift $ mapLeft (showSDoc dflags . ppr) $ parseDecl dflags uniq rendered
-#if MIN_VERSION_ghc(9,9,0)
-    let expr'' = makeDeltaAst expr'
-#else
-    let expr'' = expr'
-#endif
+    let expr'' = if ghcVersion >= GHC910 then makeDeltaAst expr' else expr'
     pure $ setPrecedingLines expr'' 1 0
 
 ------------------------------------------------------------------------------
