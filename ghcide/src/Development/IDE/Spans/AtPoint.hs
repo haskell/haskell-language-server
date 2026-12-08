@@ -303,14 +303,9 @@ atPoint opts@IdeOptions{} shakeExtras@ShakeExtras{ withHieDb, hiedbWriter } har@
         info :: NodeInfo hietype
         info = nodeInfoH kind ast
 
-        -- GHC also records names and types on a node for code that it
-        -- generates, like the 'fromInteger' that it applies to an integer
-        -- literal whose type is inferred. Hover only shows the names that are
-        -- in the source, and the types from the source if there are any, so
-        -- that such a literal shows its type, as it does when the type is known.
-        -- What is known about those names, and the types of some nodes, like
-        -- the type of a variable bound in do notation, can still be in the
-        -- generated part. A node with nothing from the source keeps everything.
+        -- The HIE AST contains both generated and source information. For
+        -- hovering, we show only the names from the original source, but
+        -- take their details from both.
         sourceInfo :: NodeInfo hietype
         sourceInfo = fromMaybe info (sourceNodeInfo ast)
 
@@ -391,7 +386,8 @@ atPoint opts@IdeOptions{} shakeExtras@ShakeExtras{ withHieDb, hiedbWriter } har@
           pure $ pkgName <> "-" <> version
 
         -- Type info for the current node, it may contain several symbols
-        -- for one range, like wildcard
+        -- for one range, like wildcard. The types from the source are
+        -- preferred, if there are any.
         types :: [hietype]
         types = take maxHoverTypes $ case nodeType sourceInfo of
           []          -> nodeType info
