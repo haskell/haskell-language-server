@@ -1704,7 +1704,7 @@ fixModuleImportTypoTests = testGroup "fix module import typo"
 
 removeDuplicateQualifiedTests :: TestTree
 removeDuplicateQualifiedTests = testGroup "multiple occurrences of qualified in import"
-    [ testSession "removes prepositive qualified when ImportQualifiedPost is enabled" $ do
+    [ testSession "removes the second qualified when ImportQualifiedPost is enabled" $ do
         doc <- createDoc "A.hs" "haskell" $ T.unlines
             [ "{-# LANGUAGE ImportQualifiedPost #-}"
             , "module A where"
@@ -1717,9 +1717,9 @@ removeDuplicateQualifiedTests = testGroup "multiple occurrences of qualified in 
         liftIO $ contentAfterAction @?= T.unlines
             [ "{-# LANGUAGE ImportQualifiedPost #-}"
             , "module A where"
-            , "import Data.List qualified"
+            , "import qualified Data.List"
             ]
-    , testSession "removes postpositive qualified without ImportQualifiedPost" $ do
+    , testSession "removes the second qualified without ImportQualifiedPost" $ do
         doc <- createDoc "A.hs" "haskell" $ T.unlines
             [ "{-# LANGUAGE NoImportQualifiedPost #-}"
             , "module A where"
