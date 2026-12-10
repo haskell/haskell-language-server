@@ -60,10 +60,8 @@ import           GHC.Unit.Module                    (Definite (..),
                                                      moduleNameString)
 import           GHC.Unit.Module.ModIface           (ModIface, mi_exports,
                                                      mi_fixities, mi_module)
-import           GHC.Unit.State                     (LookupResult (..),
-                                                     explicitUnits,
-                                                     lookupModuleWithSuggestions,
-                                                     lookupUnit)
+import           GHC.Unit.State                     (LookupResult (..))
+import qualified GHC.Unit.State                     as State
 import           GHC.Utils.Outputable               (text)
 import           Ide.Plugin.Error                   (PluginError (PluginInternalError, PluginInvalidParams))
 import           Ide.PluginUtils                    (makeDiffTextEdit)
@@ -157,8 +155,8 @@ compiledIn ideState fp env =
     , compiledPackages =
         Map.fromList
           [ (T.pack (unitPackageNameString info), unitPackageVersion info)
-          | (unit, _) <- explicitUnits units
-          , Just info <- [lookupUnit units unit]
+          | (unit, _) <- State.explicitUnits units
+          , Just info <- [State.lookupUnit units unit]
           ]
     , compiledInterface = interfaceIn ideState fp env
     }
@@ -212,10 +210,19 @@ interfaceIn ideState fp env name =
       visible <- findImportedModule env' modName NoPkgQual
       pure $
         [m | Found _ m <- [visible]]
-          <> case lookupModuleWithSuggestions (hsc_units env) modName NoPkgQual of
+          <> case State.lookupModuleWithSuggestions (hsc_units env) modName NoPkgQual of
             LookupFound m _ -> [m]
             LookupMultiple ms -> fmap fst ms
-            LookupHidden inHiddenUnits hidden -> fmap fst (inHiddenUnits <> hidden)
+            LookupHidden inHiddenUnits hidden ->
+              let
+                hiddenModules =
+#if MIN_VERSION_ghc(9, 14, 2)
+                  [ mkModule (RealUnit $ Definite $ State.unitId unitInfo) modName | unitInfo <- inHiddenUnits ]
+#else
+                  fmap fst inHiddenUnits
+#endif
+              in
+                hiddenModules ++ fmap fst hidden
             _ -> []
     loaded m =
       initIfaceLoad env' (loadInterface (text "Tilia") m ImportBySystem)
