@@ -8,6 +8,7 @@ import           Data.Char                                 (isUpper)
 import           Data.Either.Extra                         (maybeToEither)
 import qualified Data.Text                                 as T
 import           Development.IDE.GHC.Compat
+import           Development.IDE.GHC.Compat.ExactPrint
 import           Development.IDE.GHC.Error                 (spanContainsRange)
 import           Development.IDE.GHC.ExactPrint            (modifyMgMatchesT',
                                                             modifySigWithM,
@@ -17,25 +18,13 @@ import           GHC.Parser.Annotation                     (SrcSpanAnnA,
                                                             SrcSpanAnnN, noAnn)
 import           Ide.Plugin.Error                          (PluginError (PluginInternalError))
 import           Ide.PluginUtils                           (makeDiffTextEdit)
-import           Language.Haskell.GHC.ExactPrint           (TransformT (..),
-                                                            exactPrint,
-                                                            noAnnSrcSpanDP1,
-                                                            runTransformT)
 import           Language.LSP.Protocol.Types
 
 -- See Note [Guidelines For Using CPP In GHCIDE Import Statements]
 
-#if MIN_VERSION_ghc(9,6,0) && !MIN_VERSION_ghc(9,9,0)
-import           Development.IDE.GHC.ExactPrint.Annotation (epl)
-import           GHC.Parser.Annotation                     (TokenLocation (..))
-#endif
-
 #if !MIN_VERSION_ghc(9,9,0)
-import           Development.IDE.GHC.Compat.ExactPrint     (makeDeltaAst)
-import           Development.IDE.GHC.ExactPrint            (genAnchor1)
-import           GHC.Parser.Annotation                     (EpAnn (..),
-                                                            SrcSpanAnn' (..),
-                                                            emptyComments)
+import           GHC.Parser.Annotation                     (SrcSpanAnn' (..),
+                                                            TokenLocation (..))
 import           GHC.Types.SrcLoc                          (generatedSrcSpan)
 #endif
 
@@ -43,7 +32,6 @@ import           GHC.Types.SrcLoc                          (generatedSrcSpan)
 import           GHC                                       (DeltaPos (..),
                                                             EpUniToken (..),
                                                             IsUnicodeSyntax (NormalSyntax))
-import           Language.Haskell.GHC.ExactPrint           (d1, setEntryDP)
 #endif
 
 #if MIN_VERSION_ghc(9,11,0)
@@ -113,7 +101,7 @@ addArgToMatch name (L locMatch (Match xMatch ctxMatch pats rhs)) =
 #else
 addArgToMatch name (L locMatch (Match xMatch ctxMatch pats rhs)) =
   let unqualName = mkRdrUnqual $ mkVarOcc $ T.unpack name
-      newPat = L (noAnnSrcSpanDP1 generatedSrcSpan) $ VarPat NoExtField (noLocA unqualName)
+      newPat = L noAnnSrcSpanDP1 $ VarPat NoExtField (noLocA unqualName)
       indentRhs = id
    in (L locMatch (Match xMatch ctxMatch (pats <> [newPat]) (indentRhs rhs)), Prelude.length pats)
 #endif
@@ -156,11 +144,7 @@ addArgumentAction :: ParsedModule -> Range -> T.Text -> Maybe T.Text -> Either P
 addArgumentAction (ParsedModule _ moduleSrc _) range name _typ = do
     (newSource, _, _) <- runTransformT $ do
       (moduleSrc', join -> matchedDeclNameMay) <- addNameAsLastArgOfMatchingDecl
-#if MIN_VERSION_ghc(9,9,0)
-        moduleSrc
-#else
-        (makeDeltaAst moduleSrc)
-#endif
+        (if ghcVersion >= GHC910 then moduleSrc else makeDeltaAst moduleSrc)
       case matchedDeclNameMay of
           Just (matchedDeclName, numPats) -> modifySigWithM (unLoc matchedDeclName) (addTyHoleToTySigArg numPats) moduleSrc'
           Nothing -> pure moduleSrc'
@@ -192,8 +176,8 @@ hsTypeFromFunTypeAsList (args, res) =
 addTyHoleToTySigArg :: Int -> LHsSigType GhcPs -> LHsSigType GhcPs
 addTyHoleToTySigArg loc (L annHsSig (HsSig xHsSig tyVarBndrs lsigTy)) =
     let (args, res) = hsTypeToFunTypeAsList lsigTy
-#if MIN_VERSION_ghc(9,13,0)
         wildCardAnn = noAnnSrcSpanDP1
+#if MIN_VERSION_ghc(9,13,0)
         newArg =
           ( noAnn
           , noExtField
@@ -201,7 +185,6 @@ addTyHoleToTySigArg loc (L annHsSig (HsSig xHsSig tyVarBndrs lsigTy)) =
           , L wildCardAnn $ HsWildCardTy NoEpTok
           )
 #elif MIN_VERSION_ghc(9,9,0)
-        wildCardAnn = noAnnSrcSpanDP1
         newArg =
           ( noAnn
           , noExtField
@@ -213,8 +196,7 @@ addTyHoleToTySigArg loc (L annHsSig (HsSig xHsSig tyVarBndrs lsigTy)) =
 #endif
           )
 #else
-        wildCardAnn = SrcSpanAnn (EpAnn genAnchor1 (AnnListItem []) emptyComments) generatedSrcSpan
-        arrowAnn = TokenLoc (epl 1)
+        arrowAnn = TokenLoc d1
         newArg =
           ( SrcSpanAnn mempty generatedSrcSpan
           , noAnn

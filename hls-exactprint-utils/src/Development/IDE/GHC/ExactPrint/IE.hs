@@ -13,12 +13,11 @@ module Development.IDE.GHC.ExactPrint.IE
 import           Data.Bifunctor                            (first)
 import           Data.List.NonEmpty                        (NonEmpty (..))
 import           Development.IDE.GHC.Compat
-import           Development.IDE.GHC.ExactPrint.Annotation (epl,
-                                                            parenthesizeName)
+import           Development.IDE.GHC.ExactPrint.Annotation (parenthesizeName)
 import           Development.IDE.GHC.Orphans               ()
 import           GHC                                       (DeltaPos (..),
                                                             LocatedN)
-import           Language.Haskell.GHC.ExactPrint           (addComma,
+import           Language.Haskell.GHC.ExactPrint           (addComma, d0, d1,
                                                             setEntryDP)
 #if MIN_VERSION_ghc(9,11,0)
 import           GHC                                       (EpToken (..))
@@ -48,18 +47,18 @@ mkTypeWithIE :: RdrName -> NonEmpty RdrName -> LIE GhcPs
 mkTypeWithIE parent ctors =
   reLocA $ L noSrcSpan $ IEThingWith
 #if MIN_VERSION_ghc(9,11,0)
-    (Nothing, (EpTok (epl 1), NoEpTok, NoEpTok, EpTok (epl 0)))
+    (Nothing, (EpTok d1, NoEpTok, NoEpTok, EpTok d0))
 #elif MIN_VERSION_ghc(9,9,0)
-    (Nothing, [AddEpAnn AnnOpenP (epl 1), AddEpAnn AnnCloseP (epl 0)])
+    (Nothing, [AddEpAnn AnnOpenP d1, AddEpAnn AnnCloseP d0])
 #elif MIN_VERSION_ghc(9,8,0)
     ( Nothing
     , addAnns mempty
-        [AddEpAnn AnnOpenP (epl 1), AddEpAnn AnnCloseP (epl 0)]
+        [AddEpAnn AnnOpenP d1, AddEpAnn AnnCloseP d0]
         emptyComments
     )
 #else
     (addAnns mempty
-       [AddEpAnn AnnOpenP (epl 1), AddEpAnn AnnCloseP (epl 0)]
+       [AddEpAnn AnnOpenP d1, AddEpAnn AnnCloseP d0]
        emptyComments)
 #endif
     (mkIEName parent)
@@ -90,9 +89,9 @@ mkWrappedName kind rdr =
     spacedName = setEntryDP plainName (SameLine 1)
     keywordTok =
 #if MIN_VERSION_ghc(9,11,0)
-      EpTok (epl 0)
+      EpTok d0
 #else
-      epl 0
+      d0
 #endif
 
 parenthesizeOperator :: LocatedN RdrName -> LocatedN RdrName

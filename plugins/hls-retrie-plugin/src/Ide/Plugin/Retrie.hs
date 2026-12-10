@@ -436,24 +436,15 @@ getBinds nfp = do
   -- to be able to extract module names from the Ids,
   -- so that we can include adding the required imports in the retrie command
   let rn = tmrRenamed tm
-  case rn of
-#if MIN_VERSION_ghc(9,9,0)
-    (HsGroup{hs_valds, hs_ruleds, hs_tyclds}, _, _, _, _) -> do
-#else
-    (HsGroup{hs_valds, hs_ruleds, hs_tyclds}, _, _, _) -> do
-#endif
+  case renamedGroup rn of
+    HsGroup{hs_valds, hs_ruleds, hs_tyclds} -> do
       topLevelBinds <- case hs_valds of
         ValBinds{} -> throwError $ PluginInternalError "getBinds: ValBinds not supported"
         XValBindsLR (NValBinds binds _sigs :: NHsValBindsLR GhcRn) ->
           pure
             [ decl
-#if MIN_VERSION_ghc(9,11,0)
             | (_, listBinds) <- binds
-            , L _ decl <- listBinds
-#else
-            | (_, bagBinds) <- binds
-            , L _ decl <- bagToList bagBinds
-#endif
+            , L _ decl <- toList listBinds
             ]
       pure (tmrModSummary tm, topLevelBinds, posMapping, hs_ruleds, hs_tyclds)
 

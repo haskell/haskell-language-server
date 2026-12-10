@@ -149,11 +149,7 @@ setWays newWays flags =
 
 
 ghciBackend  :: Backend
-#if MIN_VERSION_ghc(9,6,0)
 ghciBackend = interpreterBackend
-#else
-ghciBackend = Interpreter
-#endif
 
 platformDefaultBackend :: DynFlags -> Backend
 platformDefaultBackend =

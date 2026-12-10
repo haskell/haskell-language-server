@@ -12,6 +12,7 @@ import           Control.Monad.Extra              (mapMaybeM)
 import           Control.Monad.IO.Class           (liftIO)
 import           Control.Monad.Trans.Maybe        (runMaybeT)
 import           Data.Aeson
+import           Data.Foldable                    (toList)
 import qualified Data.IntMap                      as IntMap
 import           Data.Maybe                       (fromMaybe, listToMaybe,
                                                    mapMaybe, maybeToList)
@@ -21,7 +22,6 @@ import           Development.IDE
 import           Development.IDE.Core.PluginUtils (useMT)
 import qualified Development.IDE.Core.Shake       as Shake
 import           Development.IDE.GHC.Compat       hiding (newUnique, (<+>))
-import           Development.IDE.GHC.Compat.Util  (bagToList)
 import           Development.IDE.Graph.Classes
 import           GHC.Generics
 import           Ide.Plugin.Class.Utils
@@ -141,11 +141,7 @@ data BindInfo = BindInfo
 getInstanceBindLensRule :: Recorder (WithPriority Log) -> Rules ()
 getInstanceBindLensRule recorder = do
     defineNoDiagnostics (cmapWithPrio LogShake recorder) $ \GetInstanceBindLens nfp -> runMaybeT $ do
-#if MIN_VERSION_ghc(9,9,0)
-        tmr@(tmrRenamed ->  (hs_tyclds -> tycls, _, _, _, _)) <- useMT TypeCheck nfp
-#else
-        tmr@(tmrRenamed ->  (hs_tyclds -> tycls, _, _, _)) <- useMT TypeCheck nfp
-#endif
+        tmr@(renamedGroup . tmrRenamed -> hs_tyclds -> tycls) <- useMT TypeCheck nfp
         ClassInstancesResult instMap <- useMT GetClassInstances nfp
 
         let -- Correlate renamed ClsInstDecls with their InstanceInfo by source
@@ -183,11 +179,7 @@ getInstanceBindLensRule recorder = do
 
         getBindSpanWithoutSig :: ClsInstDecl GhcRn -> [BindInfo]
         getBindSpanWithoutSig ClsInstDecl{..} =
-            let bindNames = mapMaybe go $
-#if !MIN_VERSION_ghc(9,11,0)
-                              bagToList
-#endif
-                                cid_binds
+            let bindNames = mapMaybe go $ toList cid_binds
                 go (L l bind) = case bind of
                     FunBind{..}
                       -- `Generated` tagged for Template Haskell,
@@ -210,9 +202,7 @@ getClassInstancesRule recorder = do
         (hscEnv -> hsc) <- useMT GhcSession nfp
         (_, mInfos) <- liftIO $
             initTcWithGbl hsc gblEnv ghostSpan
-#if MIN_VERSION_ghc(9,7,0)
               $ liftZonkM
-#endif
               $ mkInfos gblEnv
         pure $ ClassInstancesResult $ RangeMap.fromList'
             $ mapMaybe (\i -> (,i) <$> srcSpanToRange (instSpan i)) (fromMaybe [] mInfos)
