@@ -41,6 +41,7 @@ tests = let
           ]]
     , testGroup "type-definition" typeDefinitionTests
     , testGroup "hover-record-dot-syntax" recordDotSyntaxTests
+    , testGroup "hover-inferred-literal" inferredLiteralTests
     , testGroup "hover-import-haddock" hoverImportTests
     , testGroup "source-and-doc-links" linkToTests
     ]
@@ -52,6 +53,14 @@ tests = let
     [ tst (getHover, checkHoverM) (Position 17 24) (T.unpack "RecordDotSyntax.hs") (pure [ExpectHoverText ["x :: MyRecord"]]) "hover over parent"
     , tst (getHover, checkHoverM) (Position 17 25) (T.unpack "RecordDotSyntax.hs") (pure [ExpectHoverText ["_ :: MyChild"]]) "hover over dot shows child"
     , tst (getHover, checkHoverM) (Position 17 26) (T.unpack "RecordDotSyntax.hs") (pure [ExpectHoverText ["_ :: MyChild"]]) "hover over child"
+    ]
+
+  -- An integer literal whose type is inferred uses fromInteger, which GHC adds
+  -- to the literal as a generated name. Hover should show the type of the
+  -- literal, not fromInteger.
+  inferredLiteralTests =
+    [ tst (getHover, checkHoverM) (Position 2 14) (T.unpack "HoverLiteral.hs") (pure [ExpectHoverText ["_ :: Integer"], ExpectHoverExcludeText ["fromInteger"]]) "defaulted literal"
+    , tst (getHover, checkHoverM) (Position 4 22) (T.unpack "HoverLiteral.hs") (pure [ExpectHoverText ["_ :: a"], ExpectHoverExcludeText ["fromInteger"]]) "polymorphic literal"
     ]
 
   hoverImportTests :: [TestTree]

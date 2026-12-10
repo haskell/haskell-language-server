@@ -303,10 +303,17 @@ atPoint opts@IdeOptions{} shakeExtras@ShakeExtras{ withHieDb, hiedbWriter } har@
         info :: NodeInfo hietype
         info = nodeInfoH kind ast
 
+        -- The HIE AST contains both generated and source information. For
+        -- hovering, we show only the names from the original source, but
+        -- take their details from both.
+        sourceInfo :: NodeInfo hietype
+        sourceInfo = fromMaybe info (sourceNodeInfo ast)
+
         -- We want evidence variables to be displayed last.
         -- Evidence trees contain information of secondary relevance.
         names :: [(Identifier, IdentifierDetails hietype)]
-        names = sortOn (any isEvidenceUse . identInfo . snd) $ M.assocs $ nodeIdentifiers info
+        names = sortOn (any isEvidenceUse . identInfo . snd) $ M.assocs $
+          M.restrictKeys (nodeIdentifiers info) (M.keysSet (nodeIdentifiers sourceInfo))
 
         prettyName :: M.Map Name Location -> (Either ModuleName Name, IdentifierDetails hietype) -> IO T.Text
         prettyName locationsMap (Right n, dets)
@@ -379,9 +386,12 @@ atPoint opts@IdeOptions{} shakeExtras@ShakeExtras{ withHieDb, hiedbWriter } har@
           pure $ pkgName <> "-" <> version
 
         -- Type info for the current node, it may contain several symbols
-        -- for one range, like wildcard
+        -- for one range, like wildcard. The types from the source are
+        -- preferred, if there are any.
         types :: [hietype]
-        types = take maxHoverTypes $ nodeType info
+        types = take maxHoverTypes $ case nodeType sourceInfo of
+          []          -> nodeType info
+          sourceTypes -> sourceTypes
 
         maxHoverTypes :: Int
         maxHoverTypes = 10
