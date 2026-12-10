@@ -454,8 +454,7 @@ suggestRemoveRedundantImport ParsedModule{pm_parsed_source = L _  HsModule{hsmod
     | Just [_, bindings] <- matchRegexUnifySpaces _message "The( qualified)? import of ‘([^’]*)’ from module [^ ]* is redundant"
     , Just (L _ impDecl) <- find (\(L (locA -> l) _) -> _start _range `isInsideSrcSpan` l && _end _range `isInsideSrcSpan` l ) hsmodImports
     , Just c <- contents
-    , ranges <- map (rangesForBindingImport impDecl . T.unpack) (T.splitOn ", " bindings >>= trySplitIntoOriginalAndRecordField)
-    , ranges' <- extendAllToIncludeCommaIfPossible False (indexedByPosition $ T.unpack c) (concat ranges)
+    , ranges' <- rangesForRedundantImports c impDecl (map T.unpack $ T.splitOn ", " bindings >>= trySplitIntoOriginalAndRecordField)
     , not (null ranges')
     = [( "Remove " <> bindings <> " from import" , [ TextEdit r "" | r <- ranges' ] )]
 
@@ -481,8 +480,7 @@ suggestRemoveRedundantImport _ contents
     | Just (TcRnUnusedImport impDecl (UnusedImportSome names)) <- tcMessageFd fd
       , Just c <- contents
       , let bindings = names >>= bindingsInImp
-      , ranges <- map (rangesForBindingImport impDecl . T.unpack) bindings
-    , ranges' <- extendAllToIncludeCommaIfPossible False (indexedByPosition $ T.unpack c) (concat ranges)
+    , ranges' <- rangesForRedundantImports c impDecl (map T.unpack bindings)
     , not (null ranges')
       = [( "Remove " <> T.intercalate ", " (pprBinding <$> names) <> " from import" , [ TextEdit r "" | r <- ranges' ] )]
     | Just (TcRnUnusedImport _ UnusedImportNone) <- tcMessageFd fd =
@@ -1955,6 +1953,39 @@ textInRange (Range (Position (fromIntegral -> startRow) (fromIntegral -> startCo
       GT -> ""
     where
       linesBeginningWithStartLine = drop startRow (T.splitOn "\n" text)
+
+-- | The ranges to delete to remove the given names from the import list of an
+-- import declaration.
+--
+-- Each name is removed together with a comma next to it. A child that is the
+-- only one left in the list of a type, like the @A@ of @D(A)@, has no comma
+-- next to it, so when every listed child of a type is removed, the whole list
+-- goes instead, and @D(A)@ becomes @D@.
+rangesForRedundantImports :: OutputableBndrId p => T.Text -> ImportDecl (GhcPass p) -> [String] -> [Range]
+rangesForRedundantImports contents impDecl bindings =
+  emptiedLists ++
+    extendAllToIncludeCommaIfPossible False (indexedByPosition $ T.unpack contents)
+      (concatMap (rangesForBindingImport impDecl) (filter (`notElem` emptiedChildren) bindings))
+  where
+    bindings' = map wrapOperatorInParens bindings
+    lies = case impDecl of
+      ImportDecl{ideclImportList = Just (Exactly, L _ xs)} -> xs
+      _                                                    -> []
+    emptied =
+      [ (Range (_end thingRange) (_end itemRange), children)
+#if MIN_VERSION_ghc(9,9,0)
+      | L (locA -> l) (IEThingWith _ thing NoIEWildcard inners@(_ : _) _) <- lies
+#else
+      | L (locA -> l) (IEThingWith _ thing NoIEWildcard inners@(_ : _)) <- lies
+#endif
+      , T.unpack (printOutputable thing) `notElem` bindings'
+      , let children = map (T.unpack . printOutputable) inners
+      , all (`elem` bindings') children
+      , Just itemRange <- [srcSpanToRange l]
+      , Just thingRange <- [srcSpanToRange (getLoc thing)]
+      ]
+    emptiedLists = map fst emptied
+    emptiedChildren = [ b | b <- bindings, wrapOperatorInParens b `elem` concatMap snd emptied ]
 
 -- | Returns the ranges for a binding in an import declaration
 rangesForBindingImport ::  OutputableBndrId p => ImportDecl (GhcPass p) -> String -> [Range]
