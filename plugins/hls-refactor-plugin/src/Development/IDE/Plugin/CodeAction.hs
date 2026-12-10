@@ -59,6 +59,7 @@ import           Development.IDE.GHC.Compat.Util
 import           Development.IDE.GHC.Error
 import           Development.IDE.GHC.ExactPrint
 import qualified Development.IDE.GHC.ExactPrint                    as E
+import           Development.IDE.GHC.ExactPrint.CPP                (isCppDirective)
 import           Development.IDE.GHC.Util                          (printOutputable,
                                                                     printOutputableQualified,
                                                                     printRdrName)
@@ -1594,7 +1595,9 @@ newImportToEdit (unNewImport -> imp) ps fileContents
 
 -- | Finds the next valid position for inserting a new import declaration
 -- * If the file already has existing imports it will be inserted under the last of these,
--- it is assumed that the existing last import declaration is in a valid position
+-- it is assumed that the existing last import declaration is in a valid position.
+-- If the last import is inside a CPP conditional, the new import goes after the
+-- conditional instead, so that it is there whichever branch is taken
 -- * If the file does not have existing imports, but has a (module ... where) declaration,
 -- the new import will be inserted directly under this declaration (accounting for explicit exports)
 -- * If the file has neither existing imports nor a module declaration,
@@ -1605,12 +1608,32 @@ newImportInsertRange ps fileContents
   |  Just ((l, c), col) <- case hsmodImports of
       -- When there is no existing imports, we only cares about the line number, setting column and indent to zero.
       [] -> (\line -> ((line, 0), 0)) <$> findPositionNoImports ps fileContents
-      _  -> findPositionFromImports hsmodImports last
+      _  -> (\((line, column), indent) -> ((afterCppConditionals fileContents line, column), indent))
+              <$> findPositionFromImports hsmodImports last
   , let insertPos = Position (fromIntegral l) (fromIntegral c)
     = Just (Range insertPos insertPos, col)
   | otherwise = Nothing
   where
     L _ HsModule {..} = ps
+
+-- | Move a line past the CPP conditionals that it is in: to the line after the @#endif@
+-- that closes the outermost one. A line that is not in a conditional stays where it is.
+afterCppConditionals :: T.Text -> Int -> Int
+afterCppConditionals fileContents line =
+    case dropWhile ((/= 0) . snd) (drop line (zip [0 ..] depths)) of
+        (line', _) : _ -> line'
+        []             -> line
+  where
+    -- How many conditionals are open before each line, and after the last one
+    depths = scanl cppDepth (0 :: Int) (T.lines fileContents)
+    cppDepth depth l = case cppDirective l of
+        Just d
+          | d `elem` ["if", "ifdef", "ifndef"] -> depth + 1
+          | d == "endif" -> max 0 (depth - 1)
+        _ -> depth
+    cppDirective l
+        | isCppDirective l = Just $ T.takeWhile isAlpha $ T.stripStart $ T.drop 1 $ T.stripStart l
+        | otherwise = Nothing
 
 -- | Find the position for a new import when there isn't an existing one.
 -- * If there is a module declaration, a new import should be inserted under the module declaration (including exports list)
