@@ -84,8 +84,8 @@ import           GHC.Unit.Module.Graph                 (emptyMG)
 
 
 #if MIN_VERSION_ghc(9,14,1)
-import qualified GHC.Types.Unique.Set              as UniqSet
-import GHC.Driver.Env (hscUIC)
+import           GHC.Driver.Env                        (hscUIC)
+import qualified GHC.Types.Unique.Set                  as UniqSet
 #endif
 
 type PreloadUnitClosure = UniqSet UnitId
