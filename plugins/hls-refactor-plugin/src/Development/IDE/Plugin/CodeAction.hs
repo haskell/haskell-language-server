@@ -51,6 +51,7 @@ import           Development.IDE.GHC.Compat                        hiding
                                                                    (ImplicitPrelude)
 import           Development.IDE.GHC.Compat.Error                  (TcRnMessage (..),
                                                                     _CouldNotDeducePred,
+                                                                    _GhcPsMessage,
                                                                     _TcRnMessage,
                                                                     _TcRnSolverReport,
                                                                     msgEnvelopeErrorL,
@@ -83,6 +84,7 @@ import           GHC                                               (DeltaPos (..
 import           GHC.Iface.Ext.Types                               (ContextInfo (..),
                                                                     IdentifierDetails (..))
 import qualified GHC.LanguageExtensions                            as Lang
+import           GHC.Parser.Errors.Types                           (PsMessage (..))
 
 import           GHC.Tc.Errors.Types                               (ShadowedNameProvenance (..))
 import           Ide.Logger                                        hiding
@@ -178,6 +180,7 @@ iePluginDescriptor recorder plId =
   let old =
         mkGhcideCAsPlugin
           [ wrap suggestModuleTypo
+          , wrap suggestRemoveDuplicateQualified
           , wrap suggestFixConstructorImport
           , wrap suggestExtendImport
           , wrap suggestImportDisambiguation
@@ -987,6 +990,30 @@ suggestModuleTypo Diagnostic{_range=_range,..}
     extractModule line = case T.words line of
         [modul, "(from", _] -> Just modul
         _                   -> Nothing
+
+-- | Remove one of the two @qualified@ keywords from an import such as
+-- @import qualified Data.List qualified@, which GHC rejects with
+-- "Multiple occurrences of 'qualified'".
+--
+-- GHC reports this error on the second @qualified@, and the range of the
+-- error covers exactly that keyword.  The module does not parse, so there is
+-- no AST to rewrite through exactprint: deleting the reported range is the
+-- whole fix.
+suggestRemoveDuplicateQualified :: Maybe T.Text -> FileDiagnostic -> [(T.Text, [TextEdit])]
+suggestRemoveDuplicateQualified contents fd@FileDiagnostic{fdLspDiagnostic = Diagnostic{_range = _range}}
+    | Just PsErrImportQualifiedTwice <- fd ^? fdStructuredMessageL . _SomeStructuredMessage . msgEnvelopeErrorL . _GhcPsMessage
+    = [("Remove redundant 'qualified'", [TextEdit (includeLeadingSpace _range) ""])]
+    | otherwise = []
+  where
+    -- Delete the space in front of the keyword as well, so that the line does
+    -- not end with a trailing space.
+    includeLeadingSpace range@Range{_start = Position l c} =
+      case contents of
+        Just cs
+          | Just line <- listToMaybe $ drop (fromIntegral l) $ T.lines cs ->
+              let spaces = fromIntegral $ T.length $ T.takeWhileEnd isSpace $ T.take (fromIntegral c) line
+              in range { _start = Position l (c - spaces) }
+        _ -> range
 
 suggestExtendImport :: ExportsMap -> ParsedSource -> Diagnostic -> [(T.Text, CodeActionKind, CodeActionPreferred, Rewrite)]
 suggestExtendImport exportsMap (L _ HsModule {hsmodImports}) Diagnostic{_range=_range,..}
