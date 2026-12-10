@@ -46,6 +46,7 @@ inlineThisTests =
       , testProvider "where binder" ["NestedWhere"] 5 4 ["Inline e"]
       , testProvider "let binder" ["NestedLet"] 4 6 ["Inline e"]
       , testProvider "operator" ["Operator"] 4 8 ["Inline */"]
+      , testProvider "use inside a section" ["Section"] 6 11 ["Inline e"]
       , testProvider "rule" ["RuleMaybeNothing"] 2 11 ["Apply rule maybe/nothing forward", "Apply rule maybe/nothing backwards"]
       , testProvider "type synonym" ["TypeSyn"] 2 5 ["Unfold UserId", "Fold UserId"]
       , testProvider "multi clause lhs" ["MultiClause"] 3 0 []
@@ -135,6 +136,20 @@ unfoldTests =
           defExpected <- liftIO $ T.readFile (testDataDir </> "CrossFileDef.hs")
           liftIO $ useContents @?= useExpected
           liftIO $ defContents @?= defExpected
+    , testCase "leaves another definition of the same name alone" $
+        runWithRetrie ["CrossFileDef", "CrossFileUse", "SameName"] $ do
+          defDoc <- openDoc "CrossFileDef.hs" "haskell"
+          useDoc <- openDoc "CrossFileUse.hs" "haskell"
+          otherDoc <- openDoc "SameName.hs" "haskell"
+          _ <- waitForTypecheck useDoc
+          _ <- waitForTypecheck otherDoc
+          resolveAndExecuteCodeAction =<< unfoldE defDoc
+          useContents <- documentContents useDoc
+          otherContents <- documentContents otherDoc
+          useExpected <- liftIO $ T.readFile (testDataDir </> "CrossFileUse.expected.hs")
+          otherExpected <- liftIO $ T.readFile (testDataDir </> "SameName.hs")
+          liftIO $ useContents @?= useExpected
+          liftIO $ otherContents @?= otherExpected
     ]
 
 -- | The "Unfold e" action on the definition in CrossFileDef.hs.

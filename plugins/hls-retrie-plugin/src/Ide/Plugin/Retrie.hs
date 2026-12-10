@@ -1,13 +1,6 @@
-{-# LANGUAGE CPP                   #-}
-{-# LANGUAGE DeriveAnyClass        #-}
-{-# LANGUAGE DerivingStrategies    #-}
-{-# LANGUAGE LambdaCase            #-}
-{-# LANGUAGE OverloadedStrings     #-}
-{-# LANGUAGE PartialTypeSignatures #-}
-{-# LANGUAGE PatternSynonyms       #-}
-{-# LANGUAGE RecordWildCards       #-}
-{-# LANGUAGE TypeFamilies          #-}
-{-# LANGUAGE ViewPatterns          #-}
+{-# LANGUAGE CPP               #-}
+{-# LANGUAGE LambdaCase        #-}
+{-# LANGUAGE OverloadedStrings #-}
 -- | A plugin that uses the retrie library to apply source-to-source
 -- transformations across the workspace.
 module Ide.Plugin.Retrie
@@ -15,131 +8,77 @@ module Ide.Plugin.Retrie
   , Log
   ) where
 
-import           Control.Concurrent.STM               (readTVarIO)
-import           Control.Exception.Safe               (throwIO, try)
+import           Control.Exception.Safe           (throwIO, try)
 import           Control.Lens.Operators
-import           Control.Monad                        (filterM, forM, when)
-import           Control.Monad.Error.Class            (MonadError (throwError))
-import           Control.Monad.IO.Class               (MonadIO (liftIO))
-import           Control.Monad.Trans.Class            (MonadTrans (lift))
-import           Control.Monad.Trans.Except           (ExceptT (..), runExceptT)
-import           Control.Monad.Trans.Maybe            (MaybeT, hoistMaybe,
-                                                       runMaybeT)
-import           Data.Aeson                           (FromJSON (..),
-                                                       ToJSON (..))
-import           Data.Bifunctor                       (second)
+import           Control.Monad                    (forM, when)
+import           Control.Monad.Error.Class        (MonadError (throwError))
+import           Control.Monad.IO.Class           (MonadIO (liftIO))
+import           Control.Monad.IO.Unlift          (askRunInIO)
+import           Control.Monad.Trans.Class        (MonadTrans (lift))
+import           Control.Monad.Trans.Except       (ExceptT (..), runExceptT)
+import           Data.Bifunctor                   (second)
 import           Data.Data
-import           Data.Either                          (partitionEithers)
-import           Data.Foldable                        (for_, toList)
-import           Data.Hashable                        (unhashed)
-import qualified Data.HashSet                         as Set
-import qualified Data.IntSet                          as IntSet
-import           Data.List.Extra                      (sortOn)
-import qualified Data.Map                             as Map
-import           Data.Maybe                           (fromMaybe, isJust)
-import qualified Data.Text                            as T
-import qualified Data.Text.Encoding                   as T
-import           Development.IDE                      hiding (pluginHandlers,
-                                                       pluginRules)
-import           Development.IDE.Core.Actions         (lookupMod)
+import           Data.Either                      (partitionEithers)
+import           Data.Foldable                    (for_, toList)
+import           Data.Generics                    (GenericQ, everything, extQ,
+                                                   mkQ)
+import qualified Data.IntSet                      as IntSet
+import           Data.List.Extra                  (sortOn)
+import qualified Data.Map                         as Map
+import qualified Data.Text                        as T
+import qualified Data.Text.Encoding               as T
+import           Development.IDE                  hiding (pluginHandlers,
+                                                   pluginRules)
 import           Development.IDE.Core.PluginUtils
-import           Development.IDE.Core.PositionMapping
-import           Development.IDE.Core.Rules           (getSourceFileSource)
-import           Development.IDE.Core.Shake           (ShakeExtras (ShakeExtras, knownTargetsVar),
-                                                       getShakeExtras,
-                                                       hiedbWriter,
-                                                       toKnownFiles, withHieDb)
-#if MIN_VERSION_ghc(9,9,0)
-import           Development.IDE.GHC.Compat           hiding (assert, try)
-#else
-import           Development.IDE.GHC.Compat           hiding (try)
-#endif
-import           Control.Monad.IO.Unlift              (askRunInIO)
-import           Development.IDE.GHC.Compat.Util      hiding (toList, try)
-import           Development.IDE.Spans.AtPoint        (LookupModule,
-                                                       nameToLocation)
-import           Development.IDE.Types.Shake          (WithHieDb)
-import           GHC.Generics                         (Generic)
-import           GHC.Iface.Ext.Types                  (BindType (RegularBind),
-                                                       ContextInfo (RecField, ValBind),
-                                                       identInfo)
-import qualified GHC.LanguageExtensions.Type          as LangExt
-import           GHC.Parser.Annotation                (LocatedN)
-import           Ide.Plugin.Error                     (PluginError (..),
-                                                       getNormalizedFilePathE)
-import           Ide.Plugin.Resolve                   (mkCodeActionWithResolveAndCommand)
+import           Development.IDE.Core.Rules       (getSourceFileSource)
+import qualified GHC.LanguageExtensions.Type      as LangExt
+import           GHC.Parser.Annotation            (LocatedN)
+import           Ide.Plugin.Error                 (PluginError (..),
+                                                   getNormalizedFilePathE)
+import           Ide.Plugin.Resolve               (mkCodeActionWithResolveAndCommand)
 import           Ide.PluginUtils
 import           Ide.Types
-import qualified Language.LSP.Protocol.Lens           as L
-import           Language.LSP.Protocol.Message        as LSP
-import           Language.LSP.Protocol.Types          as LSP
-import           Language.LSP.Server                  (ProgressCancellable (Cancellable))
-import           System.FilePath                      (takeFileName)
-
-import           Data.Generics                        (GenericQ, everything,
-                                                       extQ, listify, mkQ)
-import           Retrie                               (Annotated (astA),
-                                                       AnnotatedModule, Options,
-                                                       Options_ (..),
-                                                       Verbosity (Loud),
-                                                       applyWithUpdate,
-                                                       applyWithUpdateAndStrategy,
-                                                       topDown)
+import qualified Language.LSP.Protocol.Lens       as L
+import           Language.LSP.Protocol.Message    as LSP
+import           Language.LSP.Protocol.Types      as LSP
+import           Language.LSP.Server              (ProgressCancellable (Cancellable))
+import           Retrie                           (Annotated (astA),
+                                                   AnnotatedModule,
+                                                   applyWithUpdate,
+                                                   applyWithUpdateAndStrategy,
+                                                   topDown)
 import           Retrie.Context
-import           Retrie.CPP                           (CPP (..), addImportsCPP,
-                                                       printCPP)
-import           Retrie.ExactPrint                    (AnnotatedImports,
-                                                       TransformT, transformA)
-import           Retrie.Expr                          (mkLocatedHsVar)
-import           Retrie.Fixity                        (FixityEnv)
-import           Retrie.Monad                         (Retrie, getGroundTerms,
-                                                       runRetrie)
-import           Retrie.Options                       (defaultOptions,
-                                                       getTargetFiles)
-import           Retrie.Replace                       (Change (..),
-                                                       Replacement (..))
+import           Retrie.CPP                       (CPP (..), addImportsCPP,
+                                                   printCPP)
+import           Retrie.ExactPrint                (AnnotatedImports, TransformT,
+                                                   transformA)
+import           Retrie.Expr                      (mkLocatedHsVar)
+import           Retrie.Fixity                    (FixityEnv)
+import           Retrie.Monad                     (Retrie, runRetrie)
+import           Retrie.Replace                   (Change (..),
+                                                   Replacement (..))
 import           Retrie.Rewrites
-import           Retrie.Rewrites.Function             (matchToRewrites)
-import           Retrie.Substitution                  (HoleVal (HoleExpr),
-                                                       foldSubst)
+import           Retrie.Rewrites.Function         (matchToRewrites)
+import           Retrie.Substitution              (HoleVal (HoleExpr),
+                                                   foldSubst)
 import           Retrie.Types
-import           Retrie.Universe                      (Universe)
+import           Retrie.Universe                  (Universe)
+import           System.FilePath                  (takeFileName)
 
+import           Ide.Plugin.Retrie.CodeActions
 import           Ide.Plugin.Retrie.Imports
 import           Ide.Plugin.Retrie.Log
-import           Ide.Plugin.Retrie.Orphans            ()
+import           Ide.Plugin.Retrie.Orphans        ()
 import           Ide.Plugin.Retrie.Rules
+import           Ide.Plugin.Retrie.Targets
+import           Ide.Plugin.Retrie.Types
 import           Ide.Plugin.Retrie.Utils
 
-
--- | Optionally restrict rewrites to a single location (i.e. inline this use
--- site only).
-data SiteRestriction
-  = Everywhere    -- ^ rewrite everywhere
-  | Site Location -- ^ rewrite only here
-  deriving (Eq, Show, Generic, FromJSON, ToJSON)
-
--- | Parameters for the runRetrie rewrite.
-data RunRetrieParams = RunRetrieParams
-  { spec            :: RewriteSpec
-  , originatingFile :: Uri
-  , site            :: SiteRestriction
-  }
-  deriving (Eq, Show, Generic, FromJSON, ToJSON)
-
-data RunRetrieInlineThisParams = RunRetrieInlineThisParams
-  { inlineIntoThisLocation :: SiteRestriction
-  , inlineTargetFile       :: Uri
-  , inlineFromThisLocation :: Location
-  , inlineThisDefinition   :: T.Text
-  }
-  deriving (Eq, Show, Generic, FromJSON, ToJSON)
-
--- | Data passed back from the client as part of the resolve stage.
-data RetrieResolveData
-  = ResolveRunRetrie RunRetrieParams
-  | ResolveInlineThis RunRetrieInlineThisParams
-  deriving (Eq, Show, Generic, FromJSON, ToJSON)
+#if MIN_VERSION_ghc(9,9,0)
+import           Development.IDE.GHC.Compat       hiding (assert, try)
+#else
+import           Development.IDE.GHC.Compat       hiding (try)
+#endif
 
 descriptor :: Recorder (WithPriority Log) -> PluginId -> PluginDescriptor IdeState
 descriptor recorder plId =
@@ -153,7 +92,7 @@ descriptor recorder plId =
       mkCodeActionWithResolveAndCommand
         (cmapWithPrio LogResolve recorder)
         plId
-        provider
+        codeActionProvider
         (resolveProvider recorder)
 
 -- | We receive a resolve request when the user has selected a code action in
@@ -283,22 +222,6 @@ referencesName name = everything (||) (False `mkQ` uses)
     uses :: GRHSs GhcRn (LHsExpr GhcRn) -> Bool
     uses = everything (||) (False `mkQ` (== name))
 
--- | Whether the clause can be determined statically. If there are multiple
--- clauses or the clauses have guards then we cannot easily determine which
--- clause should be used in the rewrite.
-triviallySelectable :: MatchGroup GhcRn (LHsExpr GhcRn) -> Bool
-triviallySelectable mg = case unLoc (mg_alts mg) of
-  [L _ m] -> unguarded (m_grhss m) && (null . listify wildcardCon) m
-  _       -> False
-  where
-    unguarded :: GRHSs GhcRn (LHsExpr GhcRn) -> Bool
-    unguarded g = case toList (grhssGRHSs g) of
-      [L _ (GRHS _ [] _)] -> True
-      _                   -> False
-
-    wildcardCon :: HsRecFields GhcRn (LHsExpr GhcRn) -> Bool
-    wildcardCon = isJust . recDotDot
-
 -- | Only install rewrites when the target subtree has been reached.
 applyLocal :: Maybe RealSrcSpan -> RealSrcSpan -> [Rewrite Universe] -> Retrie ()
 applyLocal site defSpan rewrites = applyAt site updater moduleRewrites
@@ -373,250 +296,6 @@ atSite site update c i x = narrow <$> update c i x
     inExpr e = RealSrcSpan site Nothing `isSubspanOf` getLocA e
 
 -------------------------------------------------------------------------------
-
-provider :: PluginMethodHandler IdeState Method_TextDocumentCodeAction
-provider state _plId (CodeActionParams _ _ (TextDocumentIdentifier uri) range _) = do
-  nfp <- getNormalizedFilePathE uri
-
-  (ModSummary{ms_mod}, topLevelBinds, posMapping, hs_ruleds, hs_tyclds)
-    <- runActionE "retrie" state $
-        getBinds nfp
-
-  extras@ShakeExtras{ withHieDb, hiedbWriter } <- liftIO $ runAction "retrie.shakeExtras" state getShakeExtras
-
-  range <- fromCurrentRangeE posMapping range
-  let pos = range ^. L.start
-  let rewrites =
-        concatMap (suggestBindRewrites uri pos ms_mod) topLevelBinds
-          ++ concatMap (suggestRuleRewrites uri pos ms_mod) hs_ruleds
-          ++ [ r
-             | TyClGroup {group_tyclds} <- hs_tyclds
-             , L (locA -> l) g <- group_tyclds
-             , pos `isInsideSrcSpan` l
-             , r <- suggestTypeRewrites uri ms_mod g
-             ]
-
-  let retrieActions =
-        [ mkCodeAction title kind (ResolveRunRetrie params)
-        | (title, kind, params) <- rewrites
-        ]
-
-  inlineSuggestions <- liftIO $ runIdeAction "retrie.bindInlines" extras $
-    suggestBindInlines uri topLevelBinds range withHieDb (lookupMod hiedbWriter)
-  let inlineActions =
-        [ mkCodeAction title CodeActionKind_RefactorInline (ResolveInlineThis params)
-        | (title, params) <- inlineSuggestions
-        ]
-  pure $ InL [InR c | c <- retrieActions ++ inlineActions]
-
--- | Creates a 'CodeAction' for the client to display.
-mkCodeAction :: T.Text -> CodeActionKind -> RetrieResolveData -> CodeAction
-mkCodeAction title kind resolveData =
-  CodeAction
-    { _title       = title
-    , _kind        = Just kind
-    , _diagnostics = Nothing
-    , _isPreferred = Nothing
-    , _disabled    = Nothing
-    , _edit        = Nothing
-    , _command     = Nothing
-    , _data_       = Just (toJSON resolveData)
-    }
-
-getBinds :: NormalizedFilePath -> ExceptT PluginError Action
-  ( ModSummary
-  , [HsBindLR GhcRn GhcRn]
-  , PositionMapping
-  , [LRuleDecls GhcRn]
-  , [TyClGroup GhcRn]
-  )
-getBinds nfp = do
-  (tm, posMapping) <- useWithStaleE TypeCheck nfp
-  -- we use the typechecked source instead of the parsed source
-  -- to be able to extract module names from the Ids,
-  -- so that we can include adding the required imports in the retrie command
-  let rn = tmrRenamed tm
-  case rn of
-#if MIN_VERSION_ghc(9,9,0)
-    (HsGroup{hs_valds, hs_ruleds, hs_tyclds}, _, _, _, _) -> do
-#else
-    (HsGroup{hs_valds, hs_ruleds, hs_tyclds}, _, _, _) -> do
-#endif
-      topLevelBinds <- case hs_valds of
-        ValBinds{} -> throwError $ PluginInternalError "getBinds: ValBinds not supported"
-        XValBindsLR (NValBinds binds _sigs :: NHsValBindsLR GhcRn) ->
-          pure
-            [ decl
-#if MIN_VERSION_ghc(9,11,0)
-            | (_, listBinds) <- binds
-            , L _ decl <- listBinds
-#else
-            | (_, bagBinds) <- binds
-            , L _ decl <- bagToList bagBinds
-#endif
-            ]
-      pure (tmrModSummary tm, topLevelBinds, posMapping, hs_ruleds, hs_tyclds)
-
--- | Suggest code actions for top-level bindings.
-suggestBindRewrites
-  :: Uri
-  -> Position
-  -> Module
-  -> HsBindLR GhcRn GhcRn
-  -> [(T.Text, CodeActionKind, RunRetrieParams)]
-suggestBindRewrites originatingFile pos ms_mod FunBind {fun_id = L (locA -> l') rdrName, fun_matches}
-  | pos `isInsideSrcSpan` l'
-  , triviallySelectable fun_matches =
-    let pprNameText = printOutputable rdrName
-        pprName = T.unpack pprNameText
-        unfoldRewrite =
-            let spec = Unfold (qualify ms_mod pprName)
-                description = "Unfold " <> pprNameText
-                site = Everywhere
-            in (description, CodeActionKind_RefactorInline, RunRetrieParams {..})
-        foldRewrite =
-          let spec = Fold (qualify ms_mod pprName)
-              description = "Fold " <> pprNameText
-              site = Everywhere
-           in (description, CodeActionKind_RefactorExtract, RunRetrieParams {..})
-     in [unfoldRewrite, foldRewrite]
-suggestBindRewrites _ _ _ _ = []
-
--- | Suggestions for the "inline this" feature. Surface suggestions on where
--- and let binders to inline every occurrence and on use sites to inline that
--- specific usage.
-suggestBindInlines
-  :: Uri
-  -> [HsBindLR GhcRn GhcRn]
-  -> Range
-  -> WithHieDb
-  -> (FilePath -> ModuleName -> Unit -> Bool -> MaybeT IdeAction Uri)
-  -> IdeAction [(T.Text, RunRetrieInlineThisParams)]
-suggestBindInlines uri binds range hie lookupMod = do
-    identifiers <- definedIdentifiers
-    pure $ map (\(name, siteLoc, srcLoc) ->
-        let
-            title = "Inline " <> printedName
-            printedName = printOutputable name
-            -- On a use-site only inline that specific use. On the binder
-            -- itself, inline every use.
-            site = if siteLoc == srcLoc then Everywhere else Site siteLoc
-            params =
-              RunRetrieInlineThisParams
-                { inlineIntoThisLocation = site
-                , inlineTargetFile = uri
-                , inlineFromThisLocation = srcLoc
-                , inlineThisDefinition= printedName
-                }
-        in (title, params)
-        )
-        (Set.toList identifiers)
-    where
-      definedIdentifiers =
-        -- we search for candidates to inline in RHSs only, skipping LHSs
-        everything (<>) (pure mempty `mkQ` getGRHSIdentifierDetails hie lookupMod) binds
-
-      getGRHSIdentifierDetails ::
-        WithHieDb
-        -> (FilePath -> ModuleName -> Unit -> Bool -> MaybeT IdeAction Uri)
-        -> GRHSs GhcRn (LHsExpr GhcRn)
-        -> IdeAction (Set.HashSet (OccName, Location, Location))
-      getGRHSIdentifierDetails a b it@GRHSs{} =
-        -- we only select candidates for which we have source code
-        everything (<>) (pure mempty `mkQ` getDefinedIdentifierDetailsViaHieDb a b `extQ` getLocalBinderDetails) it
-
-      -- a local binder is its own definition: inline it into every use
-      getLocalBinderDetails :: HsBindLR GhcRn GhcRn -> IdeAction (Set.HashSet (OccName, Location, Location))
-      getLocalBinderDetails FunBind{fun_id}
-        | Just defLoc <- srcSpanToLocation (getLocA fun_id)
-        , range `isSubrangeOf` (defLoc ^. L.range) =
-            pure $ Set.singleton (nameOccName (unLoc fun_id), defLoc, defLoc)
-      getLocalBinderDetails _ = pure mempty
-
-#if MIN_VERSION_ghc(9,13,0)
-      getDefinedIdentifierDetailsViaHieDb :: WithHieDb -> LookupModule IdeAction -> LIdOccP GhcRn -> IdeAction (Set.HashSet (OccName, Location, Location))
-#else
-      getDefinedIdentifierDetailsViaHieDb :: WithHieDb -> LookupModule IdeAction -> LIdP GhcRn -> IdeAction (Set.HashSet (OccName, Location, Location))
-#endif
-      getDefinedIdentifierDetailsViaHieDb withHieDb lookupModule lname
-        | name <- getName (unLoc lname) =
-        case srcSpanToLocation (getLocA lname) of
-            Just siteLoc
-              | siteRange <- siteLoc ^. L.range
-              , range `isSubrangeOf` siteRange -> do
-                    srcLocations <- nameToLocation withHieDb lookupModule name
-                    equations <- filterM (equationBound name) (fromMaybe [] srcLocations)
-                    pure $ Set.fromList (map (nameOccName name, siteLoc,) equations)
-            _ -> pure mempty
-
--- | Whether name is defined by a regular ValBind (i.e. it's not a class
--- method, field, constructor, pattern synonym, etc).
-equationBound :: Name -> Location -> IdeAction Bool
-equationBound name loc = fmap (fromMaybe False) $ runMaybeT $ do
-    defFile <- hoistMaybe $
-      uriToNormalizedFilePath $ toNormalizedUri $ loc ^. L.uri
-    (HAR{refMap}, _) <- useWithStaleFastMT GetHieAst defFile
-    -- occurrences of the name in the defining module
-    let occs = Map.findWithDefault [] (Right name) refMap
-    pure $ any (equation . identInfo . snd) occs
-  where
-    -- a record field's selector is also a RegularBind
-    equation info = any isEquation info && not (any isField info)
-    isEquation (ValBind RegularBind _ _) = True
-    isEquation _                         = False
-    isField RecField{} = True
-    isField _          = False
-
--- | Suggest code actions for type declarations.
-suggestTypeRewrites ::
-  Uri ->
-  Module ->
-  TyClDecl GhcRn ->
-  [(T.Text, CodeActionKind, RunRetrieParams)]
-suggestTypeRewrites originatingFile ms_mod SynDecl {tcdLName} =
-    let pprNameText = printOutputable (unLocA tcdLName)
-        pprName = T.unpack pprNameText
-        unfoldRewrite =
-            let spec = TypeForward (qualify ms_mod pprName)
-                description = "Unfold " <> pprNameText
-                site = Everywhere
-           in (description, CodeActionKind_RefactorInline, RunRetrieParams {..})
-        foldRewrite =
-          let spec = TypeBackward (qualify ms_mod pprName)
-              description = "Fold " <> pprNameText
-              site = Everywhere
-           in (description, CodeActionKind_RefactorExtract, RunRetrieParams {..})
-     in [unfoldRewrite, foldRewrite]
-suggestTypeRewrites _ _ _ = []
-
--- | Suggest code actions for rule declarations.
-suggestRuleRewrites
-  :: Uri
-  -> Position
-  -> Module
-  -> LRuleDecls GhcRn
-  -> [(T.Text, CodeActionKind, RunRetrieParams)]
-suggestRuleRewrites originatingFile pos ms_mod (L _ HsRules {rds_rules}) =
-  concat
-    [ [forwardRewrite ruleName, backwardsRewrite ruleName]
-    | L (locA -> l) r  <- rds_rules
-    , pos `isInsideSrcSpan` l
-    , let HsRule {rd_name = L _ rn} = r
-    , let ruleName = unpackFS rn
-    ]
-  where
-    forwardRewrite ruleName =
-      let spec = RuleForward (qualify ms_mod ruleName)
-          description = "Apply rule " <> T.pack ruleName <> " forward"
-          site = Everywhere
-      in ( description, CodeActionKind_Refactor, RunRetrieParams {..} )
-    backwardsRewrite ruleName =
-      let spec = RuleBackward (qualify ms_mod ruleName)
-          description = "Apply rule " <> T.pack ruleName <> " backwards"
-          site = Everywhere
-        in ( description, CodeActionKind_Refactor, RunRetrieParams {..} )
-
--------------------------------------------------------------------------------
 -- Retrie driving code
 
 data CallRetrieError
@@ -637,22 +316,6 @@ instance Exception CallRetrieError
 fileNameFromNFP :: NormalizedFilePath -> String
 fileNameFromNFP = takeFileName . fromNormalizedFilePath
 
--- | Lists all files affected by the rewrites.
-getTargets :: SiteRestriction -> Retrie a -> Set.HashSet NormalizedFilePath -> IO [NormalizedFilePath]
-getTargets (Site loc) _ _ = pure [getLocationNfp loc]
-getTargets _ retrie knownFiles = map toNormalizedFilePath' <$>
-  getTargetFiles retrieOptions (getGroundTerms retrie)
-    where
-      -- TODO cover all workspaceFolders
-      target = "."
-
-      retrieOptions :: Retrie.Options
-      retrieOptions = (defaultOptions target)
-        { Retrie.verbosity = Loud
-        , Retrie.targetFiles = map fromNormalizedFilePath $
-            Set.toList knownFiles
-        }
-
 siteToSpan :: SiteRestriction -> Maybe RealSrcSpan
 siteToSpan site = case site of
   Everywhere -> Nothing
@@ -667,9 +330,10 @@ callRetrie
   -> SiteRestriction
   -> IO ([CallRetrieError], WorkspaceEdit)
 callRetrie recorder progress state spec origin site = do
-  check  <- useOrFail state "retrie.check" NoTypeCheck TypeCheck origin
+  check  <- useOrFail state "Retrie.TypeCheck" NoTypeCheck TypeCheck origin
   defFix <- fixityEnvFor <$> useOrFail state "Retrie.GetFixity" NoTypeCheck GetFixity origin
   defPm  <- useOrFail state "Retrie.GetFixedParsedModule" NoParse GetFixedParsedModule origin
+  defHie <- useOrFail state "Retrie.GetHieAst" NoTypeCheck GetHieAst origin
 
   rewrites <- parseSpecs state origin defPm defFix [spec]
 
@@ -677,8 +341,9 @@ callRetrie recorder progress state spec origin site = do
   let retrie = applyAt (siteToSpan site) updateContext rewrites
   let buildImports tct = extractImports check tct spec
 
-  knownFiles <- toKnownFiles . unhashed <$> liftIO (readTVarIO (knownTargetsVar $ shakeExtras state))
-  targets <- getTargets site retrie knownFiles
+  targets <- case site of
+    Site loc   -> pure [getLocationNfp loc]
+    Everywhere -> getTargets state defHie rewrites
 
   results <- forM targets $
     rewriteModule recorder progress state defFix buildImports retrie

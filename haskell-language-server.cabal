@@ -717,11 +717,14 @@ library hls-retrie-plugin
     buildable: False
   exposed-modules:  Ide.Plugin.Retrie
   other-modules:
-    Ide.Plugin.Retrie.Orphans,
-    Ide.Plugin.Retrie.Utils,
-    Ide.Plugin.Retrie.Log,
-    Ide.Plugin.Retrie.Rules,
+    Ide.Plugin.Retrie.CodeActions
     Ide.Plugin.Retrie.Imports
+    Ide.Plugin.Retrie.Log
+    Ide.Plugin.Retrie.Orphans
+    Ide.Plugin.Retrie.Rules
+    Ide.Plugin.Retrie.Targets
+    Ide.Plugin.Retrie.Types
+    Ide.Plugin.Retrie.Utils
   hs-source-dirs:   plugins/hls-retrie-plugin/src
   build-depends:
     , filepath
@@ -734,6 +737,7 @@ library hls-retrie-plugin
     , ghc-exactprint
     , ghcide                == 2.15.0.0
     , hashable
+    , hiedb                 ^>= 0.8.0.0
     , hls-plugin-api        == 2.15.0.0
     , haskell-language-server:hls-exactprint-utils
     , lens
@@ -751,6 +755,7 @@ library hls-retrie-plugin
 
   default-extensions:
     DataKinds
+    RecordWildCards
 
 test-suite hls-retrie-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
