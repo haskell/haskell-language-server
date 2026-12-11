@@ -1303,13 +1303,21 @@ suggestConstraint _ _ _ _ = []
 -- | Suggests a constraint for an instance declaration for which a constraint is missing.
 suggestInstanceConstraint :: ParsedSource -> Diagnostic -> T.Text -> [(T.Text, Rewrite)]
 suggestInstanceConstraint (L _ HsModule {hsmodDecls}) diag missingConstraint
-  -- The error range is inside an instance method, so the enclosing declaration
-  -- is the instance whose context gains the constraint.
-  | Just (L _ (InstD _ (ClsInstD _ ClsInstDecl {cid_poly_ty = (unLoc -> HsSig{sig_body = sig})})))
-      <- findDeclContainingLoc (diag ^. L.range . L.start) hsmodDecls
+  -- The error range is inside an instance method, or on a standalone deriving
+  -- declaration, so the enclosing declaration is the instance whose context
+  -- gains the constraint.
+  | Just (L _ decl) <- findDeclContainingLoc (diag ^. L.range . L.start) hsmodDecls
+  , Just sig <- instanceSigBody decl
   = [(actionTitle missingConstraint, appendConstraint (T.unpack missingConstraint) sig)]
   | otherwise = []
     where
+      -- The type of the instance head: the one of a class instance, or the one
+      -- of a standalone deriving declaration (#489).
+      instanceSigBody :: HsDecl GhcPs -> Maybe (LHsType GhcPs)
+      instanceSigBody (InstD _ (ClsInstD _ ClsInstDecl {cid_poly_ty = (unLoc -> HsSig{sig_body = sig})})) = Just sig
+      instanceSigBody (DerivD _ DerivDecl {deriv_type = HsWC{hswc_body = (unLoc -> HsSig{sig_body = sig})}}) = Just sig
+      instanceSigBody _ = Nothing
+
       actionTitle :: T.Text -> T.Text
       actionTitle constraint = "Add `" <> constraint
         <> "` to the context of the instance declaration"

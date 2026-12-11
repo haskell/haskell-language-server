@@ -3061,9 +3061,59 @@ addInstanceConstraintTests = let
     , "  (Three x y z) == (Three x' y' z') = x == x' && y == y' && z == z'"
     ]
 
+  standaloneDerivingSourceCode :: Maybe T.Text -> T.Text
+  standaloneDerivingSourceCode mConstraint =
+    let constraint = maybe "" (<> " => ") mConstraint
+     in T.unlines
+    [ "{-# LANGUAGE StandaloneDeriving #-}"
+    , "module Testing where"
+    , ""
+    , "data Wrap a = Wrap a"
+    , ""
+    , "deriving instance " <> constraint <> "Eq (Wrap a)"
+    , ""
+    , "f :: Int"
+    , "f = 1"
+    ]
+
+  incompleteStandaloneDerivingSourceCode :: Maybe T.Text -> T.Text
+  incompleteStandaloneDerivingSourceCode mConstraint =
+    let constraint = maybe "Eq a" (\c -> "(Eq a, " <> c <> ")") mConstraint
+     in T.unlines
+    [ "{-# LANGUAGE StandaloneDeriving #-}"
+    , "module Testing where"
+    , ""
+    , "data Pair a b = Pair a b"
+    , ""
+    , "deriving instance " <> constraint <> " => Eq (Pair a b)"
+    ]
+
+  explicitStandaloneDerivingSourceCode :: T.Text -> T.Text -> Maybe T.Text -> T.Text
+  explicitStandaloneDerivingSourceCode declaration strategy mConstraint =
+    let constraint = maybe "" (<> " => ") mConstraint
+     in T.unlines
+    [ "{-# LANGUAGE DerivingStrategies, ExplicitForAll #-}"
+    , "{-# LANGUAGE GeneralizedNewtypeDeriving, StandaloneDeriving #-}"
+    , "module Testing where"
+    , ""
+    , declaration <> " Wrap a = Wrap a"
+    , ""
+    , "deriving " <> strategy <> " instance forall a. " <> constraint <> "Eq (Wrap a)"
+    ]
+
   check :: T.Text -> T.Text -> T.Text -> TestTree
   check actionTitle originalCode expectedCode =
     checkCodeAction (T.unpack actionTitle) actionTitle originalCode expectedCode
+
+  checkInstanceConstraint :: TestName -> T.Text -> T.Text -> T.Text -> TestTree
+  checkInstanceConstraint testName actionTitle originalCode expectedCode = testSession testName $ do
+    doc <- createDoc "Testing.hs" "haskell" originalCode
+    _ <- waitForDiagnostics
+    chosenAction <- pickActionWithTitle actionTitle =<< getAllCodeActions doc
+    executeCodeAction chosenAction
+    modifiedCode <- documentContents doc
+    liftIO $ expectedCode @=? modifiedCode
+    expectDiagnostics [("Testing.hs", [])]
 
   in testGroup "add instance constraint"
   [ check
@@ -3078,6 +3128,26 @@ addInstanceConstraintTests = let
     "Add `Eq c` to the context of the instance declaration"
     (incompleteConstraintSourceCode2 Nothing)
     (incompleteConstraintSourceCode2 $ Just "Eq c")
+  , checkInstanceConstraint
+    "standalone deriving without context (#489)"
+    "Add `Eq a` to the context of the instance declaration"
+    (standaloneDerivingSourceCode Nothing)
+    (standaloneDerivingSourceCode $ Just "Eq a")
+  , checkInstanceConstraint
+    "standalone deriving with incomplete context (#489)"
+    "Add `Eq b` to the context of the instance declaration"
+    (incompleteStandaloneDerivingSourceCode Nothing)
+    (incompleteStandaloneDerivingSourceCode $ Just "Eq b")
+  , checkInstanceConstraint
+    "standalone deriving preserves stock strategy and forall (#489)"
+    "Add `Eq a` to the context of the instance declaration"
+    (explicitStandaloneDerivingSourceCode "data" "stock" Nothing)
+    (explicitStandaloneDerivingSourceCode "data" "stock" $ Just "Eq a")
+  , checkInstanceConstraint
+    "standalone deriving preserves newtype strategy and forall (#489)"
+    "Add `Eq a` to the context of the instance declaration"
+    (explicitStandaloneDerivingSourceCode "newtype" "newtype" Nothing)
+    (explicitStandaloneDerivingSourceCode "newtype" "newtype" $ Just "Eq a")
   , testSession "qualified imported class keeps its qualifier (#5085)" $ do
       let contentA = T.unlines
             [ "module MyFunctor where"
