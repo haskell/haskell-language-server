@@ -5,14 +5,17 @@ import           Config                                       (mkIdeTestFs)
 import           Control.Concurrent
 import           Control.Monad.IO.Class                       (liftIO)
 import qualified Data.HashMap.Strict                          as HMS
+import qualified Data.HashSet                                 as HashSet
 import qualified Data.IntMap.Strict                           as IntMap
 import qualified Data.IntSet                                  as IntSet
 import           Data.IORef
 import           Data.IORef.Extra                             (atomicModifyIORef_)
 import           Data.List.Extra
+import           Data.Maybe                                   (fromMaybe)
 import           Data.String                                  (IsString (fromString))
 import qualified Data.Text                                    as T
 import           Development.IDE.Core.FileStore               (getModTime)
+import qualified Development.IDE.GHC.Compat                   as Compat
 import           Development.IDE.Import.DependencyInformation (DependencyInformation (..),
                                                                FilePathId (..),
                                                                PathIdMap (..),
@@ -21,6 +24,9 @@ import           Development.IDE.Import.DependencyInformation (DependencyInforma
 import           Development.IDE.Import.FindImports           (ArtifactsLocation (..))
 import qualified Development.IDE.Plugin.HLS.GhcIde            as Ghcide
 import qualified Development.IDE.Types.Diagnostics            as Diagnostics
+import           Development.IDE.Types.Exports                (ExportsMap (..),
+                                                               IdentInfo (..),
+                                                               updateExportsMap)
 import           Development.IDE.Types.Location
 import qualified FuzzySearch
 import           GHC.Unit.Module.Env                          (emptyModuleEnv)
@@ -53,7 +59,8 @@ import           Text.Printf                                  (printf)
 tests :: TestTree
 tests = do
   testGroup "Unit"
-     [ testCase "empty file path does NOT work with the empty String literal" $
+     [ exportsMapTests
+     , testCase "empty file path does NOT work with the empty String literal" $
          uriToFilePath' (fromNormalizedUri $ filePathToUri' "") @?= Just "."
      , testCase "empty file path works using toNormalizedFilePath'" $
          uriToFilePath' (fromNormalizedUri $ filePathToUri' (toNormalizedFilePath' "")) @?= Just ""
@@ -157,3 +164,54 @@ findResolution_us delay_us = withTempFile $ \f -> withTempFile $ \f' -> do
     t <- getModTime f
     t' <- getModTime f'
     if t /= t' then return delay_us else findResolution_us (delay_us * 10)
+
+exportsMapTests :: TestTree
+exportsMapTests = testGroup "updateExportsMap"
+  [ testCase "keeps a same-named export of another module" $ do
+      let updated = updateExportsMap (exportsOf "ExportA" ["shared"]) (exportsOf "ExportB" ["shared"])
+      identsNamed "shared" updated @?= HashSet.fromList [ident "ExportA" "shared", ident "ExportB" "shared"]
+  , testGroup "drops the old exports of an updated module"
+      [ testCase label $ do
+          let old = exportsOf "ExportA" ["shared", "removed"] <> exportsOf "ExportB" ["shared"]
+              updated = updateExportsMap old (exportsOf "ExportA" ns)
+          identsNamed "shared" updated @?= HashSet.singleton (ident "ExportB" "shared")
+          Compat.lookupOccEnv (getExportsMap updated) (Compat.mkVarOcc "removed") @?= Nothing
+          identsNamed "other" updated @?= HashSet.fromList (map (ident "ExportA") ns)
+          Compat.lookupUFM (getModuleExportsMap updated) (Compat.mkModuleName "ExportA") @?=
+            Just (HashSet.fromList (map (ident "ExportA") ns))
+          Compat.lookupUFM (getModuleExportsMap updated) (Compat.mkModuleName "ExportB") @?=
+            Just (HashSet.singleton (ident "ExportB" "shared"))
+      | (label, ns) <- [("replacement exports", ["other"]), ("no exports", [])]
+      ]
+  , testCase "drops a name once no module exports it" $ do
+      let updated = updateExportsMap (exportsOf "ExportA" ["shared"]) (exportsOf "ExportA" ["other"])
+      Compat.lookupOccEnv (getExportsMap updated) (Compat.mkVarOcc "shared") @?= Nothing
+  , testCase "replaces multiple modules in both indexes while keeping other modules" $ do
+      let old = exportsOf "ExportA" ["shared", "removed"]
+             <> exportsOf "ExportB" ["shared", "removed"]
+             <> exportsOf "ExportC" ["shared", "untouched"]
+          new = exportsOf "ExportA" ["other"]
+             <> exportsOf "ExportB" ["shared", "other"]
+          updated = updateExportsMap old new
+      identsNamed "shared" updated @?=
+        HashSet.fromList [ident "ExportB" "shared", ident "ExportC" "shared"]
+      identsNamed "other" updated @?=
+        HashSet.fromList [ident "ExportA" "other", ident "ExportB" "other"]
+      identsNamed "untouched" updated @?= HashSet.singleton (ident "ExportC" "untouched")
+      Compat.lookupOccEnv (getExportsMap updated) (Compat.mkVarOcc "removed") @?= Nothing
+      mapM_ (\(m, ns) ->
+        Compat.lookupUFM (getModuleExportsMap updated) (Compat.mkModuleName m) @?=
+          Just (HashSet.fromList (map (ident m) ns)))
+        [ ("ExportA", ["other"])
+        , ("ExportB", ["shared", "other"])
+        , ("ExportC", ["shared", "untouched"])
+        ]
+  ]
+  where
+    ident m n = IdentInfo (Compat.mkVarOcc n) Nothing (Compat.mkModuleName m)
+    exportsOf m ns =
+      let idents = HashSet.fromList (map (ident m) ns)
+      in ExportsMap
+           (Compat.mkOccEnv [(Compat.mkVarOcc n, HashSet.singleton (ident m n)) | n <- ns])
+           (Compat.listToUFM [(Compat.mkModuleName m, idents)])
+    identsNamed n exports = fromMaybe HashSet.empty (Compat.lookupOccEnv (getExportsMap exports) (Compat.mkVarOcc n))

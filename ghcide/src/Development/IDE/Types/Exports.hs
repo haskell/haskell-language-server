@@ -17,6 +17,7 @@ module Development.IDE.Types.Exports
     createExportsMapHieDb,
     size,
     exportsMapSize,
+    updateExportsMap,
     updateExportsMapMg
     ) where
 
@@ -26,7 +27,7 @@ import           Data.Char                   (isUpper)
 import           Data.Hashable               (Hashable)
 import           Data.HashSet                (HashSet)
 import qualified Data.HashSet                as Set
-import           Data.List                   (isSuffixOf)
+import           Data.List                   (foldl', isSuffixOf)
 import           Data.Text                   (Text, uncons)
 import           Data.Text.Encoding          (decodeUtf8, encodeUtf8)
 import           Development.IDE.GHC.Compat
@@ -56,13 +57,23 @@ instance Show ExportsMap where
 -- | `updateExportsMap old new` results in an export map containing
 -- the union of old and new, but with all the module entries new overriding
 -- those in old.
+--
+-- Only the identifiers that old has for the modules in new are dropped: an
+-- identifier with the same name exported by another module is kept.
 updateExportsMap :: ExportsMap -> ExportsMap -> ExportsMap
 updateExportsMap old new = ExportsMap
-  { getExportsMap = delListFromOccEnv (getExportsMap old) old_occs `plusOccEnv` getExportsMap new -- plusOccEnv is right biased
+  { getExportsMap = plusOccEnv_C (<>) (foldl' dropUpdated (getExportsMap old) old_occs) (getExportsMap new)
   , getModuleExportsMap = getModuleExportsMap old `plusUFM` getModuleExportsMap new -- plusUFM is right biased
   }
   where old_occs = concat [map name $ Set.toList (lookupWithDefaultUFM_Directly (getModuleExportsMap old) mempty m_uniq)
                           | m_uniq <- nonDetKeysUFM (getModuleExportsMap new)]
+        isUpdated ident = identModuleName ident `elemUFM` getModuleExportsMap new
+        dropUpdated env occ = case lookupOccEnv env occ of
+          Nothing -> env
+          Just idents
+            | Set.null kept -> delFromOccEnv env occ
+            | otherwise     -> extendOccEnv env occ kept
+            where kept = Set.filter (not . isUpdated) idents
 
 size :: ExportsMap -> Int
 size = sum . map Set.size . nonDetOccEnvElts . getExportsMap
