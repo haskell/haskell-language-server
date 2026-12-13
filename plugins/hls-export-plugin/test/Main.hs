@@ -230,8 +230,8 @@ main = defaultTestRunner $ testGroup "Export"
         , testGroup "declaration kinds"
             [ addCase "function operator is parenthesized" "AddExportKinds.hs" 8 1  -- on `(<|)`
                 ["(placeholder, (<|))"]
-            , addCase "type synonym operator has no type keyword" "AddExportKinds.hs" 11 7  -- on `(:<>)`
-                ["(placeholder, (:<>))"]
+            , addCase "type synonym operator gets type keyword" "AddExportKinds.hs" 11 7  -- on `(:<>)`
+                ["(placeholder, type (:<>))"]
             , addCase "type family operator gets type keyword" "AddExportKinds.hs" 13 14  -- on `(:+:)`
                 ["(placeholder, type (:+:))"]
             , addCase "data operator gets type keyword and (..)" "AddExportKinds.hs" 15 7  -- on `(:<)`
@@ -372,8 +372,8 @@ main = defaultTestRunner $ testGroup "Export"
         [ exportAllCase "implicit module gets a list of every top-level symbol" "ExportAllImplicit.hs" 1 7
             ["module ExportAllImplicit {-# DEPRECATED \"old\" #-} (value, (<|), Rec (..), Cls (..), Syn, pattern Pat, pattern PatRec, patField, left, right, c_sin) where"]
         , exportAllCase "explicit list gains the missing symbols of every kind" "AddExportKinds.hs" 3 7
-            [ "(placeholder, (<|), (:<>), type (:+:), type (:<) (..), pattern Pat, Cls (..))"
-            , "(placeholder, (<|), (:<>), type (:+:), type (:<)(..), pattern Pat, Cls(..))"
+            [ "(placeholder, (<|), type (:<>), type (:+:), type (:<) (..), pattern Pat, Cls (..))"
+            , "(placeholder, (<|), type (:<>), type (:+:), type (:<)(..), pattern Pat, Cls(..))"
             ]
         , noExportAllCase "not offered on an implicit module with CPP" "ExportAllCppImplicit.hs" 1 7
         , testCase "not offered on an explicit list with CPP" $

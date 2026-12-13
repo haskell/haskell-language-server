@@ -16,9 +16,9 @@ import           Development.IDE.GHC.Compat
 
 -- | How a top-level entity is rendered in an export list.
 data ExportFlavor
-  = ExportName     -- ^ bare @x@. An operator is parenthesized with no @type@ keyword. Values and type synonyms.
+  = ExportName     -- ^ bare @x@. An operator is parenthesized. Values.
   | ExportPattern  -- ^ @pattern X@.
-  | ExportAbs      -- ^ bare @T@. An operator becomes @type (:<)@. Type and data families, and abstract types.
+  | ExportAbs      -- ^ bare @T@. An operator becomes @type (:<)@. Type synonyms, and type and data families.
   | ExportAll      -- ^ @T(..)@. An operator becomes @type (:<)(..)@. Data, newtype, and class.
   deriving Eq
 
@@ -55,7 +55,7 @@ declEntities = \case
   ValD _ FunBind {fun_id = lname}            -> [(ExportName, lname)]
   TyClD _ DataDecl {tcdLName = lname}        -> [(ExportAll, lname)]
   TyClD _ ClassDecl {tcdLName = lname}       -> [(ExportAll, lname)]
-  TyClD _ SynDecl {tcdLName = lname}         -> [(ExportName, lname)]
+  TyClD _ SynDecl {tcdLName = lname}         -> [(ExportAbs, lname)]
   TyClD _ FamDecl {tcdFam = fam}             -> [(ExportAbs, fdLName fam)]
   ForD _ ForeignImport {fd_name = lname}     -> [(ExportName, lname)]
   _                                          -> []
