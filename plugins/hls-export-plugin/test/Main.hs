@@ -143,7 +143,7 @@ main = defaultTestRunner $ testGroup "Export"
                   foo = 1
                   (<|) x _ = x
                 |]
-            , editCase "type synonym operator without the type keyword" "Export `(:<>)`"
+            , editCase "type synonym operator with the type keyword" "Export `(:<>)`"
                 [__i|
                   module M (foo) where
                   foo = 1
@@ -151,7 +151,7 @@ main = defaultTestRunner $ testGroup "Export"
                          ^
                 |]
                 [__i|
-                  module M (foo, (:<>)) where
+                  module M (foo, type (:<>)) where
                   foo = 1
                   type (:<>) = ()
                 |]
@@ -631,7 +631,7 @@ main = defaultTestRunner $ testGroup "Export"
                 method :: a -> Int
             |]
             [__i|
-              module M (foo, (<|), (:<>), type (:+:), type (:<) (..), pattern Pat, Cls (..)) where
+              module M (foo, (<|), type (:<>), type (:+:), type (:<) (..), pattern Pat, Cls (..)) where
               foo = 1
               (<|) x _ = x
               type (:<>) = ()
