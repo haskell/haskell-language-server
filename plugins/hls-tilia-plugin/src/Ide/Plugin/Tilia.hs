@@ -73,19 +73,20 @@ import           Language.LSP.Server                (ProgressCancellable (Cancel
 import           System.FilePath                    (takeFileName)
 import           System.Info                        (fullCompilerVersion)
 import           Tilia.Editor                       (Compiled (..),
+                                                     Outcome (..),
                                                      compiledSession,
+                                                     describeFormatError,
                                                      editorSession,
                                                      formatBuffer)
 import           Tilia.Fixity                       (Direction (..),
                                                      Fixity (..),
                                                      Namespace (..),
                                                      OpName (..))
-import           Tilia.Fixity.HiFile                (HiExport (..), HiFile (..),
-                                                     HiName (..))
-import           Tilia.Format                       (describeFormatError)
-import           Tilia.Palette                      (Palette (Plain))
+import           Tilia.Fixity.Interface             (Interface (..),
+                                                     InterfaceExport (..),
+                                                     InterfaceName (..))
 import           Tilia.Pragma                       (lookupExtension)
-import           Tilia.Run                          (Outcome (..))
+import           Tilia.Terminal.Palette             (Coloration (Plain))
 
 -- ---------------------------------------------------------------------
 
@@ -133,7 +134,7 @@ provider recorder _ ideState token FormatText contents fp _ =
 
     session = \case
       Just compiled -> compiledSession fp' compiled (Don't #checkAst) (Don't #checkIdempotence)
-      Nothing -> editorSession fp' Nothing (Do #useCache) (Do #download) (Don't #checkAst) (Don't #checkIdempotence) (Don't #debugFixity)
+      Nothing -> editorSession fp' (Do #useCache) (Do #download) (Don't #checkAst) (Don't #checkIdempotence) (Don't #debugFixity)
 
 -- | What the session HLS keeps for the file's component knows about it, in
 -- the terms Tilia asks for, so that Tilia need not ask Cabal or read the
@@ -181,7 +182,7 @@ compiledIn ideState fp env =
 --   packages that aren't direct dependencies and unexposed modules of
 --   dependencies, such as @ghc-internal@'s @GHC.Internal.Base@, where
 --   @base@'s @$@ is declared (@inPackages@)
-interfaceIn :: IdeState -> NormalizedFilePath -> HscEnv -> Text -> IO (Maybe HiFile)
+interfaceIn :: IdeState -> NormalizedFilePath -> HscEnv -> Text -> IO (Maybe Interface)
 interfaceIn ideState fp env name =
   fmap (either (const Nothing) id) . tryAny $
     firstJustM
@@ -201,7 +202,7 @@ interfaceIn ideState fp env name =
       use GetModulesPaths fp >>= \case
         Just paths
           | Just providers <- lookupUniqMap (moduleMap paths) modName ->
-              fmap (hiFileOf . hirModIface . fst)
+              fmap (interfaceOf . hirModIface . fst)
                 <$> useWithStale GetModIface (ownFirst providers)
         _ -> pure Nothing
     ownFirst providers =
@@ -220,24 +221,24 @@ interfaceIn ideState fp env name =
     loaded m =
       initIfaceLoad env' (loadInterface (text "Tilia") m ImportBySystem)
         <&> \case
-          Succeeded iface -> Just (hiFileOf iface)
+          Succeeded iface -> Just (interfaceOf iface)
           _ -> Nothing
 
 -- | A module's interface as Tilia reads it.
-hiFileOf :: ModIface -> HiFile
-hiFileOf iface =
-  HiFile
-    { hiModule = T.pack (moduleNameString (moduleName (mi_module iface)))
-    , hiExports = fmap exported (mi_exports iface)
-    , hiFixities =
+interfaceOf :: ModIface -> Interface
+interfaceOf iface =
+  Interface
+    { interfaceModule = T.pack (moduleNameString (moduleName (mi_module iface)))
+    , interfaceExports = fmap exported (mi_exports iface)
+    , interfaceFixities =
         [ (namespaceOf occ, opName occ, fixityOf f)
         | (occ, f) <- mi_fixities iface
         ]
     }
   where
     exported = \case
-      GHC.Avail n      -> Avail (hiName n)
-      GHC.AvailTC n ns -> AvailTC (hiName n) (fmap hiName ns)
+      GHC.Avail n      -> Avail (interfaceName n)
+      GHC.AvailTC n ns -> AvailTC (interfaceName n) (fmap interfaceName ns)
     fixityOf (GHC.Fixity precedence direction) =
       Fixity
         ( case direction of
@@ -248,11 +249,11 @@ hiFileOf iface =
         precedence
 
 -- | A name an interface refers to, as Tilia reads it.
-hiName :: Name -> HiName
-hiName n
+interfaceName :: Name -> InterfaceName
+interfaceName n
   | isBuiltInSyntax n = BuiltInSyntax (namespaceOf occ) (opName occ)
   | Just m <- nameModule_maybe n =
-      HiName (T.pack (moduleNameString (moduleName m))) (namespaceOf occ) (opName occ)
+      InterfaceName (T.pack (moduleNameString (moduleName m))) (namespaceOf occ) (opName occ)
   | otherwise = Unneeded
   where
     occ = nameOccName n

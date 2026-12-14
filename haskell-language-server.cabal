@@ -1638,7 +1638,7 @@ library hls-tilia-plugin
     , mtl
     , safe-exceptions
     , text
-    , tilia           ^>=0.1.2
+    , tilia           ^>=0.3
     , transformers
 
 
