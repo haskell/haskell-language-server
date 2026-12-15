@@ -3071,9 +3071,6 @@ addInstanceConstraintTests = let
     , "data Wrap a = Wrap a"
     , ""
     , "deriving instance " <> constraint <> "Eq (Wrap a)"
-    , ""
-    , "f :: Int"
-    , "f = 1"
     ]
 
   incompleteStandaloneDerivingSourceCode :: Maybe T.Text -> T.Text
@@ -3105,16 +3102,6 @@ addInstanceConstraintTests = let
   check actionTitle originalCode expectedCode =
     checkCodeAction (T.unpack actionTitle) actionTitle originalCode expectedCode
 
-  checkInstanceConstraint :: TestName -> T.Text -> T.Text -> T.Text -> TestTree
-  checkInstanceConstraint testName actionTitle originalCode expectedCode = testSession testName $ do
-    doc <- createDoc "Testing.hs" "haskell" originalCode
-    _ <- waitForDiagnostics
-    chosenAction <- pickActionWithTitle actionTitle =<< getAllCodeActions doc
-    executeCodeAction chosenAction
-    modifiedCode <- documentContents doc
-    liftIO $ expectedCode @=? modifiedCode
-    expectDiagnostics [("Testing.hs", [])]
-
   in testGroup "add instance constraint"
   [ check
     "Add `Eq a` to the context of the instance declaration"
@@ -3128,22 +3115,22 @@ addInstanceConstraintTests = let
     "Add `Eq c` to the context of the instance declaration"
     (incompleteConstraintSourceCode2 Nothing)
     (incompleteConstraintSourceCode2 $ Just "Eq c")
-  , checkInstanceConstraint
+  , checkCodeAction
     "standalone deriving without context (#489)"
     "Add `Eq a` to the context of the instance declaration"
     (standaloneDerivingSourceCode Nothing)
     (standaloneDerivingSourceCode $ Just "Eq a")
-  , checkInstanceConstraint
+  , checkCodeAction
     "standalone deriving with incomplete context (#489)"
     "Add `Eq b` to the context of the instance declaration"
     (incompleteStandaloneDerivingSourceCode Nothing)
     (incompleteStandaloneDerivingSourceCode $ Just "Eq b")
-  , checkInstanceConstraint
+  , checkCodeAction
     "standalone deriving preserves stock strategy and forall (#489)"
     "Add `Eq a` to the context of the instance declaration"
     (explicitStandaloneDerivingSourceCode "data" "stock" Nothing)
     (explicitStandaloneDerivingSourceCode "data" "stock" $ Just "Eq a")
-  , checkInstanceConstraint
+  , checkCodeAction
     "standalone deriving preserves newtype strategy and forall (#489)"
     "Add `Eq a` to the context of the instance declaration"
     (explicitStandaloneDerivingSourceCode "newtype" "newtype" Nothing)

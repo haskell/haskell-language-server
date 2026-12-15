@@ -1307,15 +1307,13 @@ suggestInstanceConstraint (L _ HsModule {hsmodDecls}) diag missingConstraint
   -- declaration, so the enclosing declaration is the instance whose context
   -- gains the constraint.
   | Just (L _ decl) <- findDeclContainingLoc (diag ^. L.range . L.start) hsmodDecls
-  , Just sig <- instanceSigBody decl
-  = [(actionTitle missingConstraint, appendConstraint (T.unpack missingConstraint) sig)]
+  , Just (L _ HsSig{sig_body}) <- instanceSigBody decl
+  = [(actionTitle missingConstraint, appendConstraint (T.unpack missingConstraint) sig_body)]
   | otherwise = []
     where
-      -- The type of the instance head: the one of a class instance, or the one
-      -- of a standalone deriving declaration (#489).
-      instanceSigBody :: HsDecl GhcPs -> Maybe (LHsType GhcPs)
-      instanceSigBody (InstD _ (ClsInstD _ ClsInstDecl {cid_poly_ty = (unLoc -> HsSig{sig_body = sig})})) = Just sig
-      instanceSigBody (DerivD _ DerivDecl {deriv_type = HsWC{hswc_body = (unLoc -> HsSig{sig_body = sig})}}) = Just sig
+      instanceSigBody :: HsDecl GhcPs -> Maybe (LHsSigType GhcPs)
+      instanceSigBody (InstD _ (ClsInstD _ ClsInstDecl {cid_poly_ty})) = Just cid_poly_ty
+      instanceSigBody (DerivD _ DerivDecl {deriv_type = HsWC{hswc_body}}) = Just hswc_body
       instanceSigBody _ = Nothing
 
       actionTitle :: T.Text -> T.Text
