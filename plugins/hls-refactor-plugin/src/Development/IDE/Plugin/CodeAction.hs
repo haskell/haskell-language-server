@@ -1339,13 +1339,19 @@ validInstanceConstraint dflags context predicate =
 -- | Suggests a constraint for an instance declaration for which a constraint is missing.
 suggestInstanceConstraint :: ParsedSource -> Diagnostic -> T.Text -> [(T.Text, Rewrite)]
 suggestInstanceConstraint (L _ HsModule {hsmodDecls}) diag missingConstraint
-  -- The error range is inside an instance method, so the enclosing declaration
-  -- is the instance whose context gains the constraint.
-  | Just (L _ (InstD _ (ClsInstD _ ClsInstDecl {cid_poly_ty = (unLoc -> HsSig{sig_body = sig})})))
-      <- findDeclContainingLoc (diag ^. L.range . L.start) hsmodDecls
-  = [(actionTitle missingConstraint, appendConstraint (T.unpack missingConstraint) sig)]
+  -- The error range is inside an instance method, or on a standalone deriving
+  -- declaration, so the enclosing declaration is the instance whose context
+  -- gains the constraint.
+  | Just (L _ decl) <- findDeclContainingLoc (diag ^. L.range . L.start) hsmodDecls
+  , Just (L _ HsSig{sig_body}) <- instanceSigBody decl
+  = [(actionTitle missingConstraint, appendConstraint (T.unpack missingConstraint) sig_body)]
   | otherwise = []
     where
+      instanceSigBody :: HsDecl GhcPs -> Maybe (LHsSigType GhcPs)
+      instanceSigBody (InstD _ (ClsInstD _ ClsInstDecl {cid_poly_ty})) = Just cid_poly_ty
+      instanceSigBody (DerivD _ DerivDecl {deriv_type = HsWC{hswc_body}}) = Just hswc_body
+      instanceSigBody _ = Nothing
+
       actionTitle :: T.Text -> T.Text
       actionTitle constraint = "Add `" <> constraint
         <> "` to the context of the instance declaration"
