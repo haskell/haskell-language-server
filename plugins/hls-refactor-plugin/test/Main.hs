@@ -3065,6 +3065,16 @@ addInstanceConstraintTests = let
   check actionTitle originalCode expectedCode =
     checkCodeAction (T.unpack actionTitle) actionTitle originalCode expectedCode
 
+  checkNoInstanceConstraint name declarations = testSession name $ do
+    doc <- createDoc "Testing.hs" "haskell" $ T.unlines ("module Testing where" : declarations)
+    diagnostics <- waitForDiagnostics
+    liftIO $ assertBool "Expected a diagnostic" (not $ null diagnostics)
+    forM_ diagnostics $ \diagnostic -> do
+      actions <- getCodeActions doc (diagnostic ^. L.range)
+      let titles = [action ^. L.title | InR action <- actions]
+      liftIO $ assertBool ("Unexpected instance constraint action in " ++ show titles) $
+        all (not . T.isSuffixOf " to the context of the instance declaration") titles
+
   in testGroup "add instance constraint"
   [ check
     "Add `Eq a` to the context of the instance declaration"
@@ -3078,6 +3088,21 @@ addInstanceConstraintTests = let
     "Add `Eq c` to the context of the instance declaration"
     (incompleteConstraintSourceCode2 Nothing)
     (incompleteConstraintSourceCode2 $ Just "Eq c")
+  , checkNoInstanceConstraint "constraint larger than instance head"
+    [ "data T = T (Int -> Int)"
+    , "instance Eq T where"
+    , "  T f == T g = f == g"
+    ]
+  , checkNoInstanceConstraint "superclass constraint the same size as instance head"
+    [ "data O a = O a"
+    , "instance Ord (O a) where"
+    , "  compare _ _ = EQ"
+    ]
+  , checkNoInstanceConstraint "ambiguous constraint with a variable outside the instance head"
+    [ "newtype W a = W a"
+    , "instance Show (W a) where"
+    , "  show (W _) = show (read \"1\")"
+    ]
   , testSession "qualified imported class keeps its qualifier (#5085)" $ do
       let contentA = T.unlines
             [ "module MyFunctor where"
