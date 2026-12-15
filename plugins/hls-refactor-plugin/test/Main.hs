@@ -3387,7 +3387,12 @@ addFunctionConstraintTests = let
   ]
 
 checkCodeAction :: TestName -> T.Text -> T.Text -> T.Text -> TestTree
-checkCodeAction testName actionTitle originalCode expectedCode = testSession testName $ do
+checkCodeAction = checkCodeActionWithModules []
+
+-- | Like 'checkCodeAction', but first opens the given modules next to @Testing.hs@.
+checkCodeActionWithModules :: [(FilePath, T.Text)] -> TestName -> T.Text -> T.Text -> T.Text -> TestTree
+checkCodeActionWithModules modules testName actionTitle originalCode expectedCode = testSession testName $ do
+  forM_ modules $ \(path, content) -> createDoc path "haskell" content
   doc <- createDoc "Testing.hs" "haskell" originalCode
   _ <- waitForDiagnostics
   actionsOrCommands <- getAllCodeActions doc
@@ -3565,6 +3570,36 @@ removeRedundantConstraintsTests = let
     ]
 
 
+  typeOperatorConstraint :: T.Text -> T.Text
+  typeOperatorConstraint constraint = T.unlines $ headerExt ["MultiParamTypeClasses", "TypeOperators"] <>
+    [ "class a ** b"
+    , "f :: " <> constraint <> "a -> b -> a"
+    , "f = const"
+    ]
+
+  qualifiedOperatorConstraint :: T.Text -> T.Text -> T.Text
+  qualifiedOperatorConstraint constraint body = T.unlines $ headerExt ["MultiParamTypeClasses", "TypeOperators"] <>
+    [ "import qualified ModuleA as A"
+    , "class a ** b"
+    , "f :: " <> constraint <> "a -> b -> a"
+    , "f = " <> body
+    ]
+
+  moduleA :: (FilePath, T.Text)
+  moduleA = ("ModuleA.hs", T.unlines
+    [ "{-# LANGUAGE MultiParamTypeClasses, TypeOperators #-}"
+    , "module ModuleA where"
+    , "class a ** b where"
+    , "  keep :: a -> b -> a"
+    ])
+
+  checkWithModuleA :: TestName -> T.Text -> T.Text -> T.Text -> TestTree
+  checkWithModuleA testName = checkCodeActionWithModules [moduleA] ("type operator: " <> testName)
+
+  -- Many type operator cases share an action title, so each gets its own test name.
+  checkOperator :: TestName -> T.Text -> T.Text -> T.Text -> TestTree
+  checkOperator testName = checkCodeAction ("type operator: " <> testName)
+
   check :: T.Text -> T.Text -> T.Text -> TestTree
   check actionTitle originalCode expectedCode =
     checkCodeAction (T.unpack actionTitle) actionTitle originalCode expectedCode
@@ -3618,6 +3653,61 @@ removeRedundantConstraintsTests = let
     "Remove redundant constraint `Show a` from the context of the type signature for `foo`"
     typeSignatureLined3
     typeSignatureLined3'
+  , checkOperator "prefix `(**) a b`"
+    "Remove redundant constraint `a ** b` from the context of the type signature for `f`"
+    (typeOperatorConstraint "(**) a b => ")
+    (typeOperatorConstraint "")
+  , checkOperator "parenthesised `((**) a b)`"
+    "Remove redundant constraint `a ** b` from the context of the type signature for `f`"
+    (typeOperatorConstraint "((**) a b) => ")
+    (typeOperatorConstraint "")
+  , checkOperator "prefix `(**) a b` in a tuple"
+    "Remove redundant constraints `(a ** b, Eq a)` from the context of the type signature for `f`"
+    (typeOperatorConstraint "((**) a b, Eq a) => ")
+    (typeOperatorConstraint "")
+  , checkWithModuleA "unqualified `(**) a b` removed, qualified `(A.**) a b` kept"
+    "Remove redundant constraint `a ** b` from the context of the type signature for `f`"
+    (qualifiedOperatorConstraint "((**) a b, (A.**) a b) => " "A.keep")
+    (qualifiedOperatorConstraint "((A.**) a b) => " "A.keep")
+  , checkWithModuleA "qualified `(A.**) a b`"
+    "Remove redundant constraint `a A.** b` from the context of the type signature for `f`"
+    (qualifiedOperatorConstraint "(A.**) a b => " "const")
+    (qualifiedOperatorConstraint "" "const")
+  , checkOperator "parenthesised operator `((**)) a b`"
+    "Remove redundant constraint `a ** b` from the context of the type signature for `f`"
+    (typeOperatorConstraint "((**)) a b => ")
+    (typeOperatorConstraint "")
+  , checkOperator "partial application `((**) a) b`"
+    "Remove redundant constraint `a ** b` from the context of the type signature for `f`"
+    (typeOperatorConstraint "((**) a) b => ")
+    (typeOperatorConstraint "")
+  , checkWithModuleA "unqualified `((**) a) b` removed, qualified `(A.**) a b` kept"
+    "Remove redundant constraint `a ** b` from the context of the type signature for `f`"
+    (qualifiedOperatorConstraint "(((**) a) b, (A.**) a b) => " "A.keep")
+    (qualifiedOperatorConstraint "((A.**) a b) => " "A.keep")
+  , checkOperator "parenthesised operand `(**) (Maybe a) b`"
+    "Remove redundant constraint `Maybe a ** b` from the context of the type signature for `f`"
+    (typeOperatorConstraint "(**) (Maybe a) b => ")
+    (typeOperatorConstraint "")
+  , checkOperator "redundant operand parentheses `(**) a (b)`"
+    "Remove redundant constraint `a ** b` from the context of the type signature for `f`"
+    (typeOperatorConstraint "(**) a (b) => ")
+    (typeOperatorConstraint "")
+  -- Known limit: with ModuleA imported both qualified and unqualified, GHC reports
+  -- `(A.**) a b` unqualified, so no constraint in the signature matches the warning.
+  , testSession "type operator: not offered when no constraint in the signature matches the warning" $ do
+      _ <- createDoc (fst moduleA) "haskell" (snd moduleA)
+      doc <- createDoc "Testing.hs" "haskell" $ T.unlines $ headerExt ["MultiParamTypeClasses", "TypeOperators"] <>
+        [ "import ModuleA"
+        , "import qualified ModuleA as A"
+        , "f :: (A.**) a b => a -> b -> a"
+        , "f = const"
+        ]
+      diags <- waitForDiagnosticsFrom doc
+      liftIO $ any (("Redundant constraint: a ** b" `T.isInfixOf`) . (^. L.message)) diags
+        @? "expected GHC to report the unqualified constraint, got " <> show diags
+      actions <- getAllCodeActions doc
+      liftIO $ [_title | InR CodeAction{_title} <- actions, "Remove redundant constraint" `T.isPrefixOf` _title] @?= []
   ]
 
 addSigActionTests :: TestTree
