@@ -28,8 +28,10 @@ import qualified Test.Hls.FileSystem        as FS
 
 main :: IO ()
 main = do
-  -- TIOStdin expects reads to reach EOF, as they do in the standalone server.
-  -- Set this up before Tasty can read from the terminal.
+  -- The "Support IO expressions (stdin)" golden test evaluates getLine twice
+  -- in testdata/TIOStdin.hs. Both reads are expected to reach EOF, as recorded
+  -- in testdata/TIOStdin.expected.hs, because the standalone server empties stdin.
+  -- Redirect stdin before Tasty starts so its terminal reporter sees a stable handle.
   emptyStdin
   defaultTestRunner tests
 
