@@ -117,18 +117,8 @@ jobs:
           restore-keys: build-dir-${{ env.DEPS_KEY }}-
 
       - name: Build
-        env:
-          MATRIX_GHC: ${{ matrix.ghc }}
-        run: |
-          jobs=(--jobs)
-          # On Linux with GHC 9.10, ghc-pkg can stat a .conf file while another job replaces it.
-          if [[ "$RUNNER_OS" == Linux && "$MATRIX_GHC" == 9.10 ]]; then
-            jobs=(--jobs=1)
-          elif [[ "$MATRIX_GHC" != 9.6 ]]; then
-            # --semaphore (GHC -jsem) needs GHC >= 9.8.
-            jobs+=(--semaphore)
-          fi
-          cabal build --max-backjumps 10000 ${CABAL_ARGS} "${jobs[@]}" all
+        # --semaphore (GHC -jsem) needs GHC >= 9.8, so skip it on 9.6.
+        run: cabal build --max-backjumps 10000 ${CABAL_ARGS} --jobs ${{ matrix.ghc != '9.6' && '--semaphore' || '' }} all
 
       - name: Set test options
         # See https://github.com/ocharles/tasty-rerun/issues/22 for why we need

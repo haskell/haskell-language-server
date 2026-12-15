@@ -39,6 +39,7 @@ module Test.Hls
     parameterisedCursorTest,
     parameterisedCursorTestM,
     -- * Helpful re-exports
+    emptyStdin,
     PluginDescriptor,
     IdeState,
     -- * Helpers for expected test case failuers

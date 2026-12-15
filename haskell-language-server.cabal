@@ -518,7 +518,6 @@ test-suite hls-eval-plugin-tests
     , containers
     , extra
     , filepath
-    , ghcide:ghcide
     , haskell-language-server:hls-eval-plugin
     , hls-plugin-api
     , hls-test-utils   == 2.15.0.0

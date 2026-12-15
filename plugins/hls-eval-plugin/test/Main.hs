@@ -16,7 +16,6 @@ import           Data.List.Extra            (nubOrdOn)
 import qualified Data.Map                   as Map
 import qualified Data.Maybe                 as Maybe
 import qualified Data.Text                  as T
-import           Development.IDE.Main       (emptyStdin)
 import           Ide.Plugin.Config          (Config)
 import qualified Ide.Plugin.Config          as Plugin
 import qualified Ide.Plugin.Eval            as Eval
@@ -29,7 +28,8 @@ import qualified Test.Hls.FileSystem        as FS
 
 main :: IO ()
 main = do
-  -- Match the server's stdin behavior before Tasty starts using the terminal.
+  -- TIOStdin expects reads to reach EOF, as they do in the standalone server.
+  -- Set this up before Tasty can read from the terminal.
   emptyStdin
   defaultTestRunner tests
 
