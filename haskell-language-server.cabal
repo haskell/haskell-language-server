@@ -808,7 +808,7 @@ library hls-hlint-plugin
     , filepath
     , ghcide                == 2.15.0.0
     , hashable
-    , hlint                 >= 3.5 && < 3.11
+    , hlint                 >= 3.5 && < 3.12
     , hls-plugin-api        == 2.15.0.0
     , lens
     , mtl
