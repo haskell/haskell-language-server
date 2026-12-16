@@ -319,6 +319,7 @@ codeActionTests = testGroup "code actions"
   , addTypeAnnotationsToLiteralsTest
   , addImplicitParamsConstraintTests
   , removeExportTests
+  , removeRecordWildcardTests
   , Test.AddArgument.tests
   , suggestAddRecordFieldUpdateImportTests
   ]
@@ -3683,6 +3684,73 @@ exportTemplate mRange initialLines expectedAction expectedLines = do
       liftIO $ T.unlines content @=? contentAfterAction
     Nothing ->
       liftIO $ [_title | InR CodeAction{_title} <- actions, _title == expectedAction ] @?= []
+
+removeRecordWildcardTests :: TestTree
+removeRecordWildcardTests =
+  let source fields pat =
+        T.unlines
+          [ "{-# LANGUAGE RecordWildCards #-}"
+          , "{-# OPTIONS_GHC -Wunused-record-wildcards -Wredundant-record-wildcards #-}"
+          , "module Testing where"
+          , "data Foo = Foo { " <> fields <> " }"
+          , "f :: Foo -> Int"
+          , "f " <> pat <> " = 1"
+          ]
+  in testGroup "remove record wildcard"
+  [ knownBrokenForGhcVersions [GHC96] "The record wildcard warnings are structured from GHC 9.8"
+      $ testGroup "offered"
+      [ checkCodeAction "unused wildcard" "Remove .."
+          (source "x :: Int" "Foo{..}")
+          (source "x :: Int" "Foo{}")
+      , checkCodeAction "unused wildcard after a field" "Remove .."
+          (source "x, y :: Int" "Foo{x = 0, ..}")
+          (source "x, y :: Int" "Foo{x = 0}")
+      , checkCodeAction "redundant wildcard on its own line" "Remove .."
+          (source "x :: Int" "Foo{x = 0,\n  ..}")
+          (source "x :: Int" "Foo{x = 0}")
+      , checkCodeAction "wildcard nested in parentheses" "Remove .."
+          (source "x, y :: Int" "(Foo{x = 0, ..})")
+          (source "x, y :: Int" "(Foo{x = 0})")
+      , checkCodeAction "keeps a block comment before the wildcard" "Remove .."
+          (source "x :: Int" "Foo{x = 0, {- keep -} ..}")
+          (source "x :: Int" "Foo{x = 0 {- keep -} }")
+      , checkCodeAction "keeps a line comment that ends in a comma" "Remove .."
+          (source "x :: Int" "Foo{x = 0, -- keep,\n  ..}")
+          (source "x :: Int" "Foo{x = 0 -- keep,\n  }")
+      , checkCodeAction "keeps nested block comments before the separator" "Remove .."
+          (source "x :: Int" "Foo{x = 0 {- outer, {- inner, -} keep, -}, ..}")
+          (source "x :: Int" "Foo{x = 0 {- outer, {- inner, -} keep, -} }")
+      , checkCodeAction "keeps a line comment before the separator" "Remove .."
+          (source "x :: Int" "Foo{x = 0 -- keep,\n  , ..}")
+          (source "x :: Int" "Foo{x = 0 -- keep,\n   }")
+      ]
+  , testSession "not offered for a wildcard that binds a used field" $ do
+      doc <- createDoc "Testing.hs" "haskell" $ T.unlines
+        [ "{-# LANGUAGE RecordWildCards #-}"
+        , "{-# OPTIONS_GHC -Wunused-record-wildcards -Wredundant-record-wildcards #-}"
+        , "module Testing where"
+        , "data Foo = Foo { x :: Int }"
+        , "f :: Foo -> Int"
+        , "f Foo{..} = x"
+        , "g :: Foo -> Int"
+        , "g Foo{..} = 1"
+        ]
+      _ <- waitForDiagnostics
+      actions <- getCodeActions doc (Range (Position 5 0) (Position 5 maxBound))
+      assertNoActionWithTitle "Remove .." actions
+  , testSession "not offered for another diagnostic on the wildcard" $ do
+      doc <- createDoc "Testing.hs" "haskell" $ T.unlines
+        [ "{-# LANGUAGE RecordWildCards #-}"
+        , "{-# OPTIONS_GHC -Wname-shadowing #-}"
+        , "module Testing where"
+        , "data Foo = Foo { x :: Int }"
+        , "f :: Int -> Foo -> Int"
+        , "f x foo = case foo of Foo{..} -> x"
+        ]
+      expectDiagnostics [("Testing.hs", [(DiagnosticSeverity_Warning, (5, 26), "shadows", Nothing)])]
+      actions <- getCodeActions doc (Range (Position 5 0) (Position 5 maxBound))
+      assertNoActionWithTitle "Remove .." actions
+  ]
 
 removeExportTests :: TestTree
 removeExportTests = testGroup "remove export actions"

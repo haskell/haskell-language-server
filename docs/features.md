@@ -318,6 +318,19 @@ Code action kind: `quickfix`
 
 Add an undefined variable as an argument to the top-level binding.
 
+### Remove record wildcard
+
+Provided by: `hls-refactor-plugin`
+
+Code action kind: `quickfix`
+
+Remove a `..` that GHC reports as unused (`-Wunused-record-wildcards`) or redundant (`-Wredundant-record-wildcards`), together with the comma before it.
+
+Known Limitations:
+
+- Not offered on GHC 9.6, which does not report these warnings as structured diagnostics.
+- When a comment sits between the last field and the `..`, the comment and the whitespace around it are kept.
+
 ### Convert to GADT syntax
 
 Provided by: `hls-gadt-plugin`

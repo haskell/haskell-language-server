@@ -6,6 +6,7 @@
 module Development.IDE.GHC.ExactPrint.Annotation
   ( isCommaAnn
   , trailingAnns
+  , trailingCommaSpan
   , overTrailingAnns
   , removeTrailingCommaAnn
   , ensureTrailingComma
@@ -23,22 +24,26 @@ module Development.IDE.GHC.ExactPrint.Annotation
   ) where
 
 import           Data.Bifunctor                  (first)
+import           Data.Maybe                      (listToMaybe, mapMaybe)
 import           Development.IDE.GHC.Compat
 import           Development.IDE.GHC.Orphans     ()
 import           GHC                             (LocatedN)
 #if MIN_VERSION_ghc(9,11,0)
 import           GHC                             (DeltaPos (..), EpAnn (..),
                                                   EpToken (..),
+                                                  EpaLocation' (..),
                                                   NameAdornment (..), NoAnn,
                                                   SrcSpanAnnA, TrailingAnn (..))
 #elif MIN_VERSION_ghc(9,9,0)
 import           GHC                             (DeltaPos (..), EpAnn (..),
+                                                  EpaLocation' (..),
                                                   NameAdornment (..), NoAnn,
                                                   SrcSpanAnnA, TrailingAnn (..))
 #else
 import           GHC                             (Anchor (..),
                                                   AnchorOperation (..),
                                                   DeltaPos (..), EpAnn (..),
+                                                  EpaLocation (..),
                                                   NameAdornment (NameParens),
                                                   SrcSpanAnn' (..), SrcSpanAnnA,
                                                   TrailingAnn (..),
@@ -60,6 +65,23 @@ trailingAnns sa = case ann sa of
   EpAnn _ (AnnListItem as) _ -> as
   _                          -> []
 #endif
+
+-- | Where the parser found the comma after an item, if there is one.
+-- This needs the parser's own annotations: it is 'Nothing' on a tree whose
+-- positions were made relative, e.g. by 'makeDeltaAst' or an exactprint edit.
+trailingCommaSpan :: SrcSpanAnnA -> Maybe RealSrcSpan
+trailingCommaSpan = listToMaybe . mapMaybe commaSpan . trailingAnns
+  where
+    -- The comma's location is an 'EpToken' from 9.11 on, and before 9.9 an
+    -- 'EpaSpan' holds a 'RealSrcSpan' directly.
+#if MIN_VERSION_ghc(9,11,0)
+    commaSpan (AddCommaAnn (EpTok (EpaSpan (RealSrcSpan sp _)))) = Just sp
+#elif MIN_VERSION_ghc(9,9,0)
+    commaSpan (AddCommaAnn (EpaSpan (RealSrcSpan sp _))) = Just sp
+#else
+    commaSpan (AddCommaAnn (EpaSpan sp _)) = Just sp
+#endif
+    commaSpan _ = Nothing
 
 -- | Map over an item's trailing annotations, hiding the version-specific 'AnnListItem' shape.
 overTrailingAnns :: ([TrailingAnn] -> [TrailingAnn]) -> SrcSpanAnnA -> SrcSpanAnnA
