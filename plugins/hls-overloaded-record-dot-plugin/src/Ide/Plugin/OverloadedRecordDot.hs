@@ -47,11 +47,8 @@ import           Development.IDE.GHC.Compat           (Extension (OverloadedReco
                                                        getLoc, hs_valds,
                                                        parenthesizeHsExpr,
                                                        pattern RealSrcSpan,
-                                                       unLoc
-#if __GLASGOW_HASKELL__ >= 913
-                                                       , unLocWithUserRdr
-#endif
-                                                       )
+                                                       renamedGroup, unLoc,
+                                                       unLocWithUserRdr)
 import           Development.IDE.GHC.Util             (getExtensions,
                                                        printOutputable)
 import           Development.IDE.Graph                (RuleResult)
@@ -250,11 +247,7 @@ collectRecSelsRule recorder = define (cmapWithPrio LogShake recorder) $
     where getEnabledExtensions :: TcModuleResult -> [Extension]
           getEnabledExtensions = getExtensions . tmrParsed
           getRecordSelectors :: TcModuleResult -> [RecordSelectorExpr]
-#if __GLASGOW_HASKELL__ >= 910
-          getRecordSelectors (tmrRenamed -> (hs_valds -> valBinds,_,_,_,_)) = collectRecordSelectors valBinds
-#else
-          getRecordSelectors (tmrRenamed -> (hs_valds -> valBinds,_,_,_)) = collectRecordSelectors valBinds
-#endif
+          getRecordSelectors = collectRecordSelectors . hs_valds . renamedGroup . tmrRenamed
           rewriteRange :: PositionMapping -> RecordSelectorExpr
                             -> Maybe RecordSelectorExpr
           rewriteRange pm recSel =
@@ -297,26 +290,23 @@ getRecSels (unLoc -> XExpr (HsExpanded a _)) = (collectRecordSelectors a, True)
 -- "selector selector2.record2"
 #if __GLASGOW_HASKELL__ >= 911
 getRecSels e@(unLoc -> HsApp _ se@(unLoc -> XExpr (HsRecSelRn _)) re) =
-#else
-getRecSels e@(unLoc -> HsApp _ se@(unLoc -> HsRecSel _ _) re) =
-#endif
     ( [ RecordSelectorExpr (realSrcSpanToRange realSpan') se re
       | RealSrcSpan realSpan' _ <- [ getLoc e ] ], False )
+#else
+getRecSels e@(unLoc -> HsApp _ se@(unLoc -> HsRecSel _ _) re) =
+    ( [ RecordSelectorExpr (realSrcSpanToRange realSpan') se re
+      | RealSrcSpan realSpan' _ <- [ getLoc e ] ], False )
+#endif
 -- Record selection where the field is being applied with the "$" operator:
 -- "selector $ record"
-#if __GLASGOW_HASKELL__ >= 913
+#if __GLASGOW_HASKELL__ >= 911
 getRecSels e@(unLoc -> OpApp _ se@(unLoc -> XExpr (HsRecSelRn _))
                         (unLoc -> HsVar _ (unLocWithUserRdr -> d)) re) | d == dollarName =
     ( [ RecordSelectorExpr (realSrcSpanToRange realSpan')  se re
       | RealSrcSpan realSpan' _ <- [ getLoc e ] ], False )
-#elif __GLASGOW_HASKELL__ >= 911
-getRecSels e@(unLoc -> OpApp _ se@(unLoc -> XExpr (HsRecSelRn _))
-                        (unLoc -> HsVar _ (unLoc -> d)) re) | d == dollarName =
-    ( [ RecordSelectorExpr (realSrcSpanToRange realSpan')  se re
-      | RealSrcSpan realSpan' _ <- [ getLoc e ] ], False )
 #else
 getRecSels e@(unLoc -> OpApp _ se@(unLoc -> HsRecSel _ _)
-                        (unLoc -> HsVar _ (unLoc -> d)) re) | d == dollarName =
+                        (unLoc -> HsVar _ (unLocWithUserRdr -> d)) re) | d == dollarName =
     ( [ RecordSelectorExpr (realSrcSpanToRange realSpan')  se re
       | RealSrcSpan realSpan' _ <- [ getLoc e ] ], False )
 #endif

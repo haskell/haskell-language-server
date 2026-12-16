@@ -467,7 +467,7 @@ As an example, the setting below will disable the `stan` plugin and use `fourmol
   )
 ```
 
-#### [doom-emacs](https://github.com/hlissner/doom-emacs/tree/develop/modules/lang/haskell#module-flags)
+#### [doom-emacs](https://github.com/doomemacs/modules/tree/main/modules/lang/haskell#module-flags)
 
 Manual installation of packages is not required.
 Enable the lsp module and the haskell lang module with lsp flag in `.doom.d/init.el`:

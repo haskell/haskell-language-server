@@ -25,13 +25,13 @@ import qualified Data.Text                              as T
 import           Development.IDE.GHC.Compat             hiding (Annotation)
 import           Development.IDE.GHC.Error
 import           Development.IDE.GHC.ExactPrint
-import           Development.IDE.GHC.ExactPrint.Annotation (addParens, epl,
-                                                            modifyAnns)
+import           Development.IDE.GHC.ExactPrint.Annotation
+import           Development.IDE.GHC.ExactPrint.IE
 import           Development.IDE.GHC.Util
 import           Development.IDE.Spans.Common
 import           GHC.Exts                               (IsList (fromList))
 import           GHC.Stack                              (HasCallStack)
-import           Language.Haskell.GHC.ExactPrint
+import           Development.IDE.GHC.Compat.ExactPrint
 import           Language.LSP.Protocol.Types
 
 import           Control.Lens                           (_head, _last, over)
@@ -44,7 +44,6 @@ import           GHC                                    (AnnContext (..),
                                                          EpAnn (..),
                                                          IsUnicodeSyntax (NormalSyntax),
                                                          NameAdornment (NameParens),
-                                                         TrailingAnn (AddCommaAnn),
                                                          emptyComments
 #if !MIN_VERSION_ghc(9,13,0)
                                                         , reAnnL
@@ -167,7 +166,7 @@ removeConstraint toRemove = go . traceAst "REMOVE_CONSTRAINT_input"
       return $ case ctxt' of
           [] -> hst_body
           _ -> do
-            let ctxt'' = over _last (first removeComma) ctxt'
+            let ctxt'' = over _last (first removeTrailingCommaAnn) ctxt'
             L l $ it{ hst_ctxt = L l' ctxt''
                     , hst_body = hst_body
                     }
@@ -219,9 +218,9 @@ appendConstraint constraintT = go . traceAst "appendConstraint"
     lTop <- uniqueSrcSpanT
     let context = reAnnL annCtxt emptyComments $ L lContext [resetEntryDP constraint]
 #if MIN_VERSION_ghc(9,11,0)
-        annCtxt = AnnContext (Just (EpUniTok (epl 1) NormalSyntax)) [EpTok (epl 0) | needsParens] [EpTok (epl 0) | needsParens]
+        annCtxt = AnnContext (Just (EpUniTok d1 NormalSyntax)) [EpTok d0 | needsParens] [EpTok d0 | needsParens]
 #else
-        annCtxt = AnnContext (Just (NormalSyntax, epl 1)) [epl 0 | needsParens] [epl 0 | needsParens]
+        annCtxt = AnnContext (Just (NormalSyntax, d1)) [d0 | needsParens] [d0 | needsParens]
 #endif
         needsParens = hsTypeNeedsParens sigPrec $ unLoc constraint
     ast <- pure $ setEntryDP (makeDeltaAst ast) (SameLine 1)
@@ -287,7 +286,6 @@ extendImportTopLevel thing (L l it@ImportDecl{..})
   | Just (hide, L l' lies) <- ideclImportList
   = do
     src <- uniqueSrcSpanT
-    top <- uniqueSrcSpanT
     let rdr = reLocA $ L src $ mkRdrUnqual $ mkVarOcc thing
     let alreadyImported =
           printOutputable (occName (unLoc rdr))
@@ -295,19 +293,8 @@ extendImportTopLevel thing (L l it@ImportDecl{..})
     when alreadyImported $
       TransformT $ lift (Left $ thing <> " already imported")
 
-    let lie = reLocA $ L src $ IEName
-                                noExtField
-                                rdr
-        x = reLocA $ L top $ IEVar
-#if MIN_VERSION_ghc(9,8,0)
-                               Nothing -- no deprecated
-#else
-                               noExtField
-#endif
-                               lie
-#if MIN_VERSION_ghc(9,9,0)
-                               Nothing
-#endif
+    let lie = reLocA $ L src $ IEName noExtField rdr
+        x = ieVar lie
 
     if x `elem` lies
       then TransformT $ lift (Left $ thing <> " already imported")
@@ -435,31 +422,31 @@ extendImportViaParent df parent child (L l it@ImportDecl{..})
       let childRdr = reLocA $ L srcChild $ mkRdrUnqual $ mkVarOcc child
           isParentOperator = hasParen parent
 #if MIN_VERSION_ghc(9,11,0)
-      let parentLIE = reLocA $ L srcParent $ if isParentOperator then IEType (EpTok (epl 0)) parentRdr'
+      let parentLIE = reLocA $ L srcParent $ if isParentOperator then IEType (EpTok d0) parentRdr'
 #else
-      let parentLIE = reLocA $ L srcParent $ if isParentOperator then IEType (epl 0) parentRdr'
+      let parentLIE = reLocA $ L srcParent $ if isParentOperator then IEType d0 parentRdr'
 #endif
                                                else IEName
                                                       noExtField
                                                       parentRdr'
           parentRdr' = modifyAnns parentRdr $ \case
 #if MIN_VERSION_ghc(9,11,0)
-              it@NameAnn{nann_adornment = NameParens _ _} -> it{nann_adornment=NameParens (EpTok (epl 1)) (EpTok (epl 0))}
+              it@NameAnn{nann_adornment = NameParens _ _} -> it{nann_adornment=NameParens (EpTok d1) (EpTok d0)}
 #else
-              it@NameAnn{nann_adornment = NameParens} -> it{nann_open = epl 1, nann_close = epl 0}
+              it@NameAnn{nann_adornment = NameParens} -> it{nann_open = d1, nann_close = d0}
 #endif
               other -> other
           childLIE = reLocA $ L srcChild $ IEName
                                              noExtField
                                              childRdr
 #if MIN_VERSION_ghc(9,11,0)
-          listAnn = (Nothing, (EpTok (epl 1), NoEpTok, NoEpTok, EpTok (epl 0)))
+          listAnn = (Nothing, (EpTok d1, NoEpTok, NoEpTok, EpTok d0))
 #elif MIN_VERSION_ghc(9,9,0)
-          listAnn = (Nothing, [AddEpAnn AnnOpenP (epl 1), AddEpAnn AnnCloseP (epl 0)])
+          listAnn = (Nothing, [AddEpAnn AnnOpenP d1, AddEpAnn AnnCloseP d0])
 #elif MIN_VERSION_ghc(9,7,0)
-          listAnn = (Nothing, epAnn srcParent [AddEpAnn AnnOpenP (epl 1), AddEpAnn AnnCloseP (epl 0)])
+          listAnn = (Nothing, epAnn srcParent [AddEpAnn AnnOpenP d1, AddEpAnn AnnCloseP d0])
 #else
-          listAnn = epAnn srcParent [AddEpAnn AnnOpenP (epl 1), AddEpAnn AnnCloseP (epl 0)]
+          listAnn = epAnn srcParent [AddEpAnn AnnOpenP d1, AddEpAnn AnnCloseP d0]
 #endif
           x :: LIE GhcPs = reLocA $ L l'' $ IEThingWith listAnn parentLIE NoIEWildcard [childLIE]
 #if MIN_VERSION_ghc(9,9,0)
@@ -480,22 +467,10 @@ addCommaInImportList ::
 addCommaInImportList lies x =
     fixLast lies ++ [newItem]
   where
-    isTrailingAnnComma :: TrailingAnn -> Bool
-    isTrailingAnnComma (AddCommaAnn _) = True
-    isTrailingAnnComma _ = False
-
     -- check if there is an existing trailing comma
     existingTrailingComma = fromMaybe False $ do
         L lastItemSrcAnn _ <- lastMaybe lies
-#if MIN_VERSION_ghc(9,9,0)
-        lastItemAnn <- case lastItemSrcAnn of
-            EpAnn _ lastItemAnn _ -> pure lastItemAnn
-#else
-        lastItemAnn <- case ann lastItemSrcAnn of
-            EpAnn _ lastItemAnn _ -> pure lastItemAnn
-            _ -> Nothing
-#endif
-        pure $ any isTrailingAnnComma (lann_trailing lastItemAnn)
+        pure $ any isCommaAnn (trailingAnns lastItemSrcAnn)
 
     hasSibling = not $ null lies
 
@@ -533,52 +508,25 @@ extendHiding ::
   TransformT (Either String) (LImportDecl GhcPs)
 extendHiding symbol (L l idecls) df = do
   L l' lies <- case ideclImportList idecls of
-    Nothing -> do
+    Nothing -> pure $ modifyAnns (L noAnnSrcSpanDP0 []) $ \ x -> x
 #if MIN_VERSION_ghc(9,11,0)
-        let ann :: EpAnn (AnnList (EpToken "hiding", [EpToken ","]))
-            ann = noAnnSrcSpanDP0
-#elif MIN_VERSION_ghc(9,9,0)
-        let ann = noAnnSrcSpanDP0
+        { al_rest     = (EpTok d1, [NoEpTok])
+        , al_brackets = ListParens (EpTok d1) (EpTok d0)
 #else
-        src <- uniqueSrcSpanT
-        let ann = noAnnSrcSpanDP0 src
+        { al_rest  = [AddEpAnn AnnHiding d1]
+        , al_open  = Just $ AddEpAnn AnnOpenP d1
+        , al_close = Just $ AddEpAnn AnnCloseP d0
 #endif
-#if MIN_VERSION_ghc(9,9,0)
-            ann' = flip fmap ann $ \x -> x
-#else
-            ann' = flip (fmap.fmap) ann $ \x -> x
-#endif
-#if MIN_VERSION_ghc(9,11,0)
-                {al_rest = (EpTok (epl 1), [NoEpTok])
-                ,al_brackets=ListParens (EpTok (epl 1)) (EpTok (epl 0))
-#else
-                {al_rest = [AddEpAnn AnnHiding (epl 1)]
-                ,al_open = Just $ AddEpAnn AnnOpenP (epl 1)
-                ,al_close = Just $ AddEpAnn AnnCloseP (epl 0)
-#endif
-                }
-        return $ L ann' []
+        }
     Just (EverythingBut, pr) -> pure pr
     Just (Exactly, _) -> TransformT $ lift $
       Left "Unable to extend the hiding list of an explicit import list"
   let hasSibling = not $ null lies
   src <- uniqueSrcSpanT
-  top <- uniqueSrcSpanT
   rdr <- liftParseAST df symbol
   rdr <- pure $ modifyAnns rdr $ addParens (isOperator $ unLoc rdr)
-  let lie = reLocA $ L src $ IEName
-                               noExtField
-                               rdr
-      x = reLocA $ L top $ IEVar
-#if MIN_VERSION_ghc(9,7,0)
-                             Nothing
-#else
-                             noExtField
-#endif
-                             lie
-#if MIN_VERSION_ghc(9,9,0)
-                             Nothing
-#endif
+  let lie = reLocA $ L src $ IEName noExtField rdr
+      x = ieVar lie
   x <- pure $ if hasSibling then first addComma x else x
   lies <- pure $ over _head (`setEntryDP` SameLine 1) lies
   return $ L l idecls{ideclImportList = Just (EverythingBut, L l' $ x : lies)}
