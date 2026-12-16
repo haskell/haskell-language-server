@@ -15,6 +15,8 @@ module Ide.Plugin.Eval.Handlers (
     codeAction,
     codeLens,
     evalCommand,
+    evalSetup,
+    enqueueSession
 ) where
 
 import           Control.Applicative                          (Alternative ((<|>)))
@@ -207,6 +209,21 @@ evalCommand recorder plId = PluginCommand evalCommandName "evaluate" (runEvalCmd
 
 type EvalId = Int
 
+enqueueSession :: IdeState -> NormalizedFilePath -> Bool ->  ExceptT PluginError (HandlerM Config) HscEnv
+enqueueSession st nfp includeQuickCheck = do
+    -- enable codegen for the module which we need to evaluate.
+    final_hscEnv <- liftIO $ bracket_
+      (setSomethingModified VFSUnmodified st "Eval" $ do
+        queueForEvaluation st nfp
+        return [toKey IsEvaluating nfp]
+        )
+      (setSomethingModified VFSUnmodified st "Eval" $ do
+        unqueueForEvaluation st nfp
+        return [toKey IsEvaluating nfp]
+        )
+      (initialiseSessionForEval includeQuickCheck st nfp)
+    return final_hscEnv
+
 runEvalCmd :: Recorder (WithPriority Log) -> PluginId -> CommandFunction IdeState EvalParams
 runEvalCmd recorder plId st mtoken EvalParams{..} =
     let dbg = logWith recorder Debug
@@ -220,17 +237,7 @@ runEvalCmd recorder plId st mtoken EvalParams{..} =
             let nfp = toNormalizedFilePath' fp
             mdlText <- moduleText st _uri
 
-            -- enable codegen for the module which we need to evaluate.
-            final_hscEnv <- liftIO $ bracket_
-              (setSomethingModified VFSUnmodified st "Eval" $ do
-                queueForEvaluation st nfp
-                return [toKey IsEvaluating nfp]
-                )
-              (setSomethingModified VFSUnmodified st "Eval" $ do
-                unqueueForEvaluation st nfp
-                return [toKey IsEvaluating nfp]
-                )
-              (initialiseSessionForEval (needsQuickCheck evalExprs) st nfp)
+            final_hscEnv <- enqueueSession st nfp (needsQuickCheck evalExprs)
 
             evalCfg <- liftIO $ runAction "eval: config" st $ getEvalConfig plId
 

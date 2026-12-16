@@ -30,6 +30,7 @@ module Ide.Plugin.Eval.Types
       unLoc,
       Txt,
       EvalParams(..),
+      EvalRunParams (..),
       GetEvalComments(..),
       IsEvaluating(..),
       nullComments)
@@ -43,6 +44,7 @@ import           Data.List                       (partition)
 import           Data.List.NonEmpty              (NonEmpty)
 import           Data.Map.Strict                 (Map)
 import           Data.String                     (IsString (..))
+import           Data.Text                       (Text)
 import qualified Data.Text                       as T
 import           Development.IDE                 (Range, RuleResult)
 import qualified Development.IDE.Core.Shake      as Shake
@@ -280,5 +282,14 @@ data EvalParams = EvalParams
     { sections :: [Section]
     , module_  :: !TextDocumentIdentifier
     , evalId   :: !EvalId -- ^ unique group id; for eval-expr uses
+    }
+    deriving (Eq, Show, Generic, FromJSON, ToJSON)
+
+
+-- | Specify a top level value to execute
+data EvalRunParams = EvalRunParams
+    { module_ :: !TextDocumentIdentifier
+    , value   :: !Text
+    , runner  :: !(Maybe Text)
     }
     deriving (Eq, Show, Generic, FromJSON, ToJSON)
