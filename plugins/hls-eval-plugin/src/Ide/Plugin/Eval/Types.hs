@@ -48,7 +48,7 @@ import           Data.Map.Strict                 (Map)
 import           Data.String                     (IsString (..))
 import           Data.Text                       (Text)
 import qualified Data.Text                       as T
-import           Development.IDE                 (Range, RuleResult)
+import           Development.IDE                 (Range, RuleResult, FileDiagnostic, showDiagnostics)
 import qualified Development.IDE.Core.Shake      as Shake
 import qualified Development.IDE.GHC.Compat.Core as Core
 import           Development.IDE.Graph.Classes
@@ -70,6 +70,7 @@ data Log
     | LogRunEvalExprResults [T.Text]
     | LogRunEvalExprEdits TextEdit
     | LogEvalFlags [String]
+    | LogRunnerFileDiagnostics [FileDiagnostic]
     | LogEvalPreSetDynFlags Core.DynFlags
     | LogEvalParsedFlags
         (Either
@@ -123,6 +124,8 @@ instance Pretty Log where
         LogRunEvalExprResults results ->  "EVAL EXPR RESULTS" <+> viaShow results
         LogRunEvalExprEdits edits -> "EVAL EXPR EDIT" <+> viaShow edits
         LogEvalFlags flags -> "{:SET" <+> pretty flags
+        
+        LogRunnerFileDiagnostics diagnostics -> "Runner File" <+> pretty (showDiagnostics diagnostics)
         LogEvalPreSetDynFlags dynFlags -> "pre set" <+> pretty (showDynFlags dynFlags)
         LogEvalParsedFlags eans -> "parsed flags" <+> viaShow (eans
               <&> (_1 %~ showDynFlags >>> _3 %~ prettyWarnings))
