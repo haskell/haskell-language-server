@@ -198,44 +198,14 @@ tests =
         "Ord Foo" `isInfixOf` output                @? "Output does not include instance Ord Foo"
         not ("Baz Foo" `isInfixOf` output)          @? "Output includes instance Baz Foo"
     ]
-  , testCase "Evaluate a function imported through a SOURCE import" $
-      runSessionWithServerInTmpDir def evalPlugin (mkFs
-        [ FS.directCradle ["CycleA.hs", "CycleB.hs", "CycleValue.hs"]
-        , FS.file "CycleA.hs" $ FS.sources
-            [ "module CycleA where"
-            , "import CycleB (b)"
-            , "import CycleValue (value)"
-            , "a :: Int"
-            , "a = b + value"
-            ]
-        , FS.file "CycleA.hs-boot" $ FS.sources
-            [ "module CycleA where"
-            , "a :: Int"
-            ]
-        , FS.file "CycleB.hs" $ FS.sources
-            [ "module CycleB where"
-            , "import {-# SOURCE #-} CycleA (a)"
-            , "b :: Int"
-            , "b = 1"
-            , "-- >>> a"
-            ]
-        , FS.file "CycleValue.hs" $ FS.sources
-            [ "module CycleValue where"
-            , "value :: Int"
-            , "value = 1"
-            ]
-        ]) $ do
-          doc <- openDoc "CycleB.hs" "haskell"
-          _ <- waitForTypecheck doc
-          [CodeLens{_command = Just cmd}] <- getCodeLenses doc
-          response <- request SMethod_WorkspaceExecuteCommand $
-            ExecuteCommandParams Nothing (cmd ^. L.command) (cmd ^. L.arguments)
-          case response ^. L.result of
-            Left err -> liftIO $ assertFailure $ show err
-            Right _  -> pure ()
-          contents <- documentContents doc
-          liftIO $ assertBool ("Expected evaluated result in " ++ T.unpack contents) $
-            "-- >>> a\n-- 2\n" `T.isSuffixOf` contents
+  , testGroup "Eval in SOURCE import cycles"
+      [ testCase "Module with a SOURCE import" $
+          evalInCycle twoModuleCycle "CycleB.hs" "a"
+      , testCase "Module with an hs-boot counterpart" $
+          evalInCycle twoModuleCycle "CycleA.hs" "a"
+      , testCase "Module with ordinary imports in a three-module cycle" $
+          evalInCycle threeModuleCycle "CycleMiddle.hs" "middle"
+      ]
   , testCase "Interfaces are reused after Eval" $ do
       runSessionWithServerInTmpDir def evalPlugin (mkFs $ FS.directProjectMulti ["TLocalImport.hs", "Util.hs"]) $ do
         doc <- openDoc "TLocalImport.hs" "haskell"
@@ -261,6 +231,75 @@ tests =
            [ knownBrokenInSpecificEnv [GhcVer ghcVer, HostOS Windows] msg
            | ghcVer <- [GHC96 .. GHC910]
            ]
+
+    twoModuleCycle = mkFs
+        [ FS.directCradle ["CycleA.hs", "CycleB.hs", "CycleValue.hs"]
+        , FS.file "CycleA.hs" $ FS.sources
+            [ "module CycleA where"
+            , "import CycleB (b)"
+            , "import CycleValue (value)"
+            , "a :: Int"
+            , "a = b + value"
+            , "-- >>> a"
+            ]
+        , FS.file "CycleA.hs-boot" $ FS.sources
+            [ "module CycleA where"
+            , "a :: Int"
+            ]
+        , FS.file "CycleB.hs" $ FS.sources
+            [ "module CycleB where"
+            , "import {-# SOURCE #-} CycleA (a)"
+            , "b :: Int"
+            , "b = 1"
+            , "-- >>> a"
+            ]
+        , FS.file "CycleValue.hs" $ FS.sources
+            [ "module CycleValue where"
+            , "value :: Int"
+            , "value = 1"
+            ]
+        ]
+
+    threeModuleCycle = mkFs
+        [ FS.directCradle ["CycleStart.hs", "CycleMiddle.hs", "CycleEnd.hs"]
+        , FS.file "CycleStart.hs" $ FS.sources
+            [ "module CycleStart where"
+            , "import CycleMiddle (middle)"
+            , "start :: Int"
+            , "start = middle"
+            ]
+        , FS.file "CycleStart.hs-boot" $ FS.sources
+            [ "module CycleStart where"
+            , "start :: Int"
+            ]
+        , FS.file "CycleMiddle.hs" $ FS.sources
+            [ "module CycleMiddle where"
+            , "import CycleEnd (end)"
+            , "middle :: Int"
+            , "middle = end + 1"
+            , "-- >>> middle"
+            ]
+        , FS.file "CycleEnd.hs" $ FS.sources
+            [ "module CycleEnd where"
+            , "import {-# SOURCE #-} CycleStart (start)"
+            , "end :: Int"
+            , "end = const 1 start"
+            ]
+        ]
+
+    evalInCycle fixture path expression =
+      runSessionWithServerInTmpDir def evalPlugin fixture $ do
+        doc <- openDoc path "haskell"
+        _ <- waitForTypecheck doc
+        [CodeLens{_command = Just cmd}] <- getCodeLenses doc
+        response <- request SMethod_WorkspaceExecuteCommand $
+          ExecuteCommandParams Nothing (cmd ^. L.command) (cmd ^. L.arguments)
+        case response ^. L.result of
+          Left err -> liftIO $ assertFailure $ show err
+          Right _  -> pure ()
+        contents <- documentContents doc
+        liftIO $ assertBool ("Expected evaluated result in " ++ T.unpack contents) $
+          ("-- >>> " <> expression <> "\n-- 2\n") `T.isSuffixOf` contents
 
 goldenWithEval :: TestName -> FilePath -> FilePath -> TestTree
 goldenWithEval title path ext =
