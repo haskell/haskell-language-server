@@ -10,6 +10,7 @@ import qualified Data.ByteString                      as BS
 import           Data.Data.Lens                       (biplate)
 import qualified Data.HashMap.Strict                  as HashMap
 import           Data.IORef
+import qualified Data.List                            as List
 import qualified Data.Map.Strict                      as Map
 import           Data.String                          (fromString)
 import           Development.IDE                      (GetParsedModuleWithComments (GetParsedModuleWithComments),
@@ -55,13 +56,13 @@ queueForEvaluation :: IdeState -> [NormalizedFilePath] -> IO ()
 queueForEvaluation ide files = do
     EvaluatingVar var <- getIdeGlobalState ide
     atomicModifyIORef' var $ \fs ->
-        (foldl' (\m f -> HashMap.insertWith (+) f 1 m) fs files, ())
+        (List.foldl' (\m f -> HashMap.insertWith (+) f 1 m) fs files, ())
 
 unqueueForEvaluation :: IdeState -> [NormalizedFilePath] -> IO ()
 unqueueForEvaluation ide files = do
     EvaluatingVar var <- getIdeGlobalState ide
     atomicModifyIORef' var $ \fs ->
-        (foldl' (flip (HashMap.update release)) fs files, ())
+        (List.foldl' (flip (HashMap.update release)) fs files, ())
   where
     release 1 = Nothing
     release n = Just (n - 1)
