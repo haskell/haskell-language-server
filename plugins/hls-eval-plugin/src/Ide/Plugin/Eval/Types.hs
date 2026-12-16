@@ -32,6 +32,8 @@ module Ide.Plugin.Eval.Types
       EvalParams(..),
       EvalRunParams (..),
       GetEvalComments(..),
+      GetEvalRunTopLevelDecls (..),
+      RunTopLevelDecls (..),
       IsEvaluating(..),
       nullComments)
 where
@@ -202,6 +204,21 @@ instance Hashable IsEvaluating
 instance NFData   IsEvaluating
 
 type instance RuleResult IsEvaluating = Bool
+
+data GetEvalRunTopLevelDecls = GetEvalRunTopLevelDecls
+    deriving (Eq, Show, Generic)
+
+instance Hashable GetEvalRunTopLevelDecls
+instance NFData   GetEvalRunTopLevelDecls
+
+type instance RuleResult GetEvalRunTopLevelDecls = RunTopLevelDecls
+
+data RunTopLevelDecls = RunTopLevelDecls
+    { ioUnitDecls :: [(Range, Text)]
+    }
+    deriving (Show, Eq, Ord, Generic)
+
+instance NFData RunTopLevelDecls
 
 data GetEvalComments = GetEvalComments
     deriving (Eq, Show, Generic)

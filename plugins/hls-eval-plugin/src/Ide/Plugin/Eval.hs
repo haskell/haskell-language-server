@@ -38,7 +38,9 @@ descriptor recorder plId =
             [ Handlers.evalCommand recorder plId
             , Run.runCommand recorder plId
             ]
-        , pluginRules = rules recorder
+        , pluginRules =
+            rules recorder
+            <> Run.runRules recorder plId
         , pluginConfigDescriptor = defaultConfigDescriptor
                                    { configCustomConfig = mkCustomConfig properties
                                    }
