@@ -365,7 +365,7 @@ releaseJob cs =
                       , "export RELEASE=$GITHUB_REF_NAME"
                       , "git archive --format=tar.gz -o \"out/haskell-language-server-${RELEASE}-src.tar.gz\" --prefix=\"haskell-language-server-${RELEASE}/\" HEAD"
                       ]
-                   , ghAction "Release" "softprops/action-gh-release@v2"
+                   , ghAction "Release" "softprops/action-gh-release@v3"
                        [ "draft" .= True
                        , "files" .= unlines
                             [ "./out/*.zip"
