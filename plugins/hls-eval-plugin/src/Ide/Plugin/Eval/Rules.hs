@@ -8,8 +8,7 @@ import           Control.Lens                         (toListOf)
 import           Control.Monad.IO.Class               (MonadIO (liftIO))
 import qualified Data.ByteString                      as BS
 import           Data.Data.Lens                       (biplate)
-import           Data.HashSet                         (HashSet)
-import qualified Data.HashSet                         as Set
+import qualified Data.HashMap.Strict                  as HashMap
 import           Data.IORef
 import qualified Data.Map.Strict                      as Map
 import           Data.String                          (fromString)
@@ -48,19 +47,24 @@ rules recorder = do
     isEvaluatingRule recorder
     addIdeGlobal . EvaluatingVar =<< liftIO(newIORef mempty)
 
-newtype EvaluatingVar = EvaluatingVar (IORef (HashSet NormalizedFilePath))
+-- Eval requests can share compilation roots.
+newtype EvaluatingVar = EvaluatingVar (IORef (HashMap.HashMap NormalizedFilePath Int))
 instance IsIdeGlobal EvaluatingVar
 
-queueForEvaluation :: IdeState -> NormalizedFilePath -> IO ()
-queueForEvaluation ide nfp = do
+queueForEvaluation :: IdeState -> [NormalizedFilePath] -> IO ()
+queueForEvaluation ide files = do
     EvaluatingVar var <- getIdeGlobalState ide
-    atomicModifyIORef' var (\fs -> (Set.insert nfp fs, ()))
+    atomicModifyIORef' var $ \fs ->
+        (foldl' (\m f -> HashMap.insertWith (+) f 1 m) fs files, ())
 
-unqueueForEvaluation :: IdeState -> NormalizedFilePath -> IO ()
-unqueueForEvaluation ide nfp = do
+unqueueForEvaluation :: IdeState -> [NormalizedFilePath] -> IO ()
+unqueueForEvaluation ide files = do
     EvaluatingVar var <- getIdeGlobalState ide
-    -- remove the module from the Evaluating state, so that next time it won't evaluate to True
-    atomicModifyIORef' var $ \fs -> (Set.delete nfp fs, ())
+    atomicModifyIORef' var $ \fs ->
+        (foldl' (flip (HashMap.update release)) fs files, ())
+  where
+    release 1 = Nothing
+    release n = Just (n - 1)
 
 apiAnnComments' :: ParsedModule -> [SrcLoc.RealLocated EpaCommentTok]
 apiAnnComments' pm = do
@@ -110,7 +114,7 @@ isEvaluatingRule :: Recorder (WithPriority Log) -> Rules ()
 isEvaluatingRule recorder = defineEarlyCutoff (cmapWithPrio LogShake recorder) $ RuleNoDiagnostics $ \IsEvaluating f -> do
     alwaysRerun
     EvaluatingVar var <- getIdeGlobalAction
-    b <- liftIO $ (f `Set.member`) <$> readIORef var
+    b <- liftIO $ (f `HashMap.member`) <$> readIORef var
     return (Just (if b then BS.singleton 1 else BS.empty), Just b)
 
 -- Redefine the NeedsCompilation rule to set the linkable type to Just _

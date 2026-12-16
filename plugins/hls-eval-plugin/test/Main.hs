@@ -22,6 +22,7 @@ import qualified Ide.Plugin.Eval            as Eval
 import           Ide.Plugin.Eval.Types      (EvalParams (..), Section (..),
                                              evalExprOutput)
 import           Language.LSP.Protocol.Lens (command, range, title)
+import qualified Language.LSP.Protocol.Lens as L
 import           System.FilePath            ((<.>), (</>))
 import           Test.Hls
 import qualified Test.Hls.FileSystem        as FS
@@ -197,6 +198,44 @@ tests =
         "Ord Foo" `isInfixOf` output                @? "Output does not include instance Ord Foo"
         not ("Baz Foo" `isInfixOf` output)          @? "Output includes instance Baz Foo"
     ]
+  , testCase "Evaluate a function imported through a SOURCE import" $
+      runSessionWithServerInTmpDir def evalPlugin (mkFs
+        [ FS.directCradle ["CycleA.hs", "CycleB.hs", "CycleValue.hs"]
+        , FS.file "CycleA.hs" $ FS.sources
+            [ "module CycleA where"
+            , "import CycleB (b)"
+            , "import CycleValue (value)"
+            , "a :: Int"
+            , "a = b + value"
+            ]
+        , FS.file "CycleA.hs-boot" $ FS.sources
+            [ "module CycleA where"
+            , "a :: Int"
+            ]
+        , FS.file "CycleB.hs" $ FS.sources
+            [ "module CycleB where"
+            , "import {-# SOURCE #-} CycleA (a)"
+            , "b :: Int"
+            , "b = 1"
+            , "-- >>> a"
+            ]
+        , FS.file "CycleValue.hs" $ FS.sources
+            [ "module CycleValue where"
+            , "value :: Int"
+            , "value = 1"
+            ]
+        ]) $ do
+          doc <- openDoc "CycleB.hs" "haskell"
+          _ <- waitForTypecheck doc
+          [CodeLens{_command = Just cmd}] <- getCodeLenses doc
+          response <- request SMethod_WorkspaceExecuteCommand $
+            ExecuteCommandParams Nothing (cmd ^. L.command) (cmd ^. L.arguments)
+          case response ^. L.result of
+            Left err -> liftIO $ assertFailure $ show err
+            Right _  -> pure ()
+          contents <- documentContents doc
+          liftIO $ assertBool ("Expected evaluated result in " ++ T.unpack contents) $
+            "-- >>> a\n-- 2\n" `T.isSuffixOf` contents
   , testCase "Interfaces are reused after Eval" $ do
       runSessionWithServerInTmpDir def evalPlugin (mkFs $ FS.directProjectMulti ["TLocalImport.hs", "Util.hs"]) $ do
         doc <- openDoc "TLocalImport.hs" "haskell"

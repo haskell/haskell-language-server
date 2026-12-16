@@ -35,7 +35,8 @@ import           Data.List                                    (dropWhileEnd,
                                                                intercalate,
                                                                intersperse)
 import qualified Data.Map                                     as Map
-import           Data.Maybe                                   (catMaybes)
+import           Data.Maybe                                   (catMaybes, mapMaybe)
+import qualified Data.Set                                     as Set
 import           Data.String                                  (IsString)
 import           Data.Text                                    (Text)
 import qualified Data.Text                                    as T
@@ -43,14 +44,14 @@ import qualified Data.Text.Utf16.Rope.Mixed                   as Rope
 import           Development.IDE.Core.FileStore               (getUriContents, setSomethingModified)
 import           Development.IDE.Core.Rules                   (IdeState,
                                                                runAction)
-import           Development.IDE.Core.Shake                   (use_, uses_, VFSModified (VFSUnmodified), useWithSeparateFingerprintRule_)
+import           Development.IDE.Core.Shake                   (use_, uses_, VFSModified (VFSUnmodified))
 import           Development.IDE.GHC.Compat                   hiding (typeKind,
                                                                unitState)
 import           Development.IDE.GHC.Compat.Util              (OverridingBool (..))
 import           Development.IDE.GHC.Util                     (evalGhcEnv,
                                                                modifyDynFlags)
-import           Development.IDE.Import.DependencyInformation (transitiveDeps,
-                                                               transitiveModuleDeps)
+import           Development.IDE.Import.FindImports           (ArtifactsLocation (..),
+                                                               isBootLocation)
 import           Development.IDE.Types.Location               (toNormalizedFilePath')
 import           GHC                                          (ClsInst,
                                                                ExecOptions (execLineNumber, execSourceFile),
@@ -70,13 +71,13 @@ import           GHC                                          (ClsInst,
 
 
 import           Development.IDE.Core.RuleTypes               (GetLinkable (GetLinkable),
+                                                               GetLocatedImports (GetLocatedImports),
                                                                GetModSummary (GetModSummary),
-                                                               GetModuleGraphTransDepsFingerprints (GetModuleGraphTransDepsFingerprints),
                                                                GhcSessionDeps (GhcSessionDeps),
                                                                ModSummaryResult (msrModSummary),
                                                                LinkableResult (linkableHomeMod),
                                                                TypeCheck (..),
-                                                               tmrTypechecked, GetModuleGraphTransDepsFingerprints(..), GetModuleGraph(..))
+                                                               tmrTypechecked)
 import qualified Development.IDE.GHC.Compat.Core              as Compat (InteractiveImport (IIModule))
 import qualified Development.IDE.GHC.Compat.Core              as SrcLoc (unLoc)
 import           Development.IDE.Types.HscEnvEq               (HscEnvEq (hscEnv))
@@ -220,17 +221,19 @@ runEvalCmd recorder plId st mtoken EvalParams{..} =
             let nfp = toNormalizedFilePath' fp
             mdlText <- moduleText st _uri
 
-            -- enable codegen for the module which we need to evaluate.
+            (linkableFiles, compileRoots) <- liftIO $ evalDependencies st nfp
+            -- Enable code generation at the eval target and at implementations
+            -- reached through SOURCE imports. Demand propagates through ordinary imports.
             final_hscEnv <- liftIO $ bracket_
               (setSomethingModified VFSUnmodified st "Eval" $ do
-                queueForEvaluation st nfp
-                return [toKey IsEvaluating nfp]
+                queueForEvaluation st compileRoots
+                return (map (toKey IsEvaluating) compileRoots)
                 )
               (setSomethingModified VFSUnmodified st "Eval" $ do
-                unqueueForEvaluation st nfp
-                return [toKey IsEvaluating nfp]
+                unqueueForEvaluation st compileRoots
+                return (map (toKey IsEvaluating) compileRoots)
                 )
-              (initialiseSessionForEval (needsQuickCheck evalExprs) st nfp)
+              (initialiseSessionForEval (needsQuickCheck evalExprs) st nfp linkableFiles)
 
             evalCfg <- liftIO $ runAction "eval: config" st $ getEvalConfig plId
 
@@ -249,20 +252,42 @@ runEvalCmd recorder plId st mtoken EvalParams{..} =
             pluginWithIndefiniteProgress "Evaluating" mtoken Cancellable $ \_updater ->
                 runExceptT $ response' cmd
 
+-- | Find executable dependencies. Following a SOURCE import to its
+-- implementation can introduce a cycle, so visit each source file once.
+evalDependencies :: IdeState -> NormalizedFilePath -> IO ([NormalizedFilePath], [NormalizedFilePath])
+evalDependencies st target =
+    runAction "eval: executable dependencies" st $ go Set.empty root root
+  where
+    root = Set.singleton target
+    go seen roots pending
+      | Set.null pending = pure (Set.toList seen, Set.toList roots)
+      | otherwise = do
+          imports <- concat <$> uses_ GetLocatedImports (Set.toList pending)
+          let locations = mapMaybe snd imports
+              ordinary = Set.fromList [artifactFilePath loc | loc <- locations, not (isBootLocation loc)]
+              sourceImports = Set.fromList $ mapMaybe implementation $ filter isBootLocation locations
+              visited = seen <> pending
+          go visited (roots <> sourceImports) ((ordinary <> sourceImports) `Set.difference` visited)
+
+    -- The import resolver locates the source module first, then appends
+    -- "-boot" for SOURCE imports.
+    implementation loc =
+      toNormalizedFilePath' . T.unpack
+        <$> T.stripSuffix "-boot" (T.pack $ fromNormalizedFilePath $ artifactFilePath loc)
+
 -- | Create an HscEnv which is suitable for performing interactive evaluation.
 -- All necessary home modules will have linkables and the current module will
 -- also be loaded into the environment.
 --
 -- The interactive context and interactive dynamic flags are also set appropiately.
-initialiseSessionForEval :: Bool -> IdeState -> NormalizedFilePath -> IO HscEnv
-initialiseSessionForEval needs_quickcheck st nfp = do
+initialiseSessionForEval :: Bool -> IdeState -> NormalizedFilePath -> [NormalizedFilePath] -> IO HscEnv
+initialiseSessionForEval needs_quickcheck st nfp linkableFiles = do
   (ms, env1) <- runAction "runEvalCmd" st $ do
 
     ms <- msrModSummary <$> use_ GetModSummary nfp
     deps_hsc <- hscEnv <$> use_ GhcSessionDeps nfp
 
-    linkables_needed <- transitiveDeps <$> useWithSeparateFingerprintRule_ GetModuleGraphTransDepsFingerprints GetModuleGraph nfp <*> pure nfp
-    linkables <- uses_ GetLinkable (nfp : maybe [] transitiveModuleDeps linkables_needed)
+    linkables <- uses_ GetLinkable linkableFiles
     -- We unset the global rdr env in mi_globals when we generate interfaces
     -- See Note [Clearing mi_globals after generating an iface]
     -- However, the eval plugin (setContext specifically) requires the rdr_env
