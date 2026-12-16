@@ -457,7 +457,10 @@ suggestBindRewrites
   -> [(T.Text, CodeActionKind, RunRetrieParams)]
 suggestBindRewrites originatingFile pos ms_mod FunBind {fun_id = L (locA -> l') rdrName, fun_matches}
   | pos `isInsideSrcSpan` l'
-  , triviallySelectable fun_matches =
+  , triviallySelectable fun_matches
+  -- Retrie converts argument patterns to expressions for both directions.
+  -- Its conPatHelper throws on record constructor patterns (Retrie #28).
+  , not $ any hasRecordPattern (unLoc $ mg_alts fun_matches) =
     let pprNameText = printOutputable rdrName
         pprName = T.unpack pprNameText
         unfoldRewrite =
@@ -471,6 +474,13 @@ suggestBindRewrites originatingFile pos ms_mod FunBind {fun_id = L (locA -> l') 
               site = Everywhere
            in (description, CodeActionKind_RefactorExtract, RunRetrieParams {..})
      in [unfoldRewrite, foldRewrite]
+  where
+    hasRecordPattern (L _ match) =
+      everything (||) (False `mkQ` isRecordPattern) (m_pats match)
+
+    isRecordPattern :: Pat GhcRn -> Bool
+    isRecordPattern ConPat{pat_args = RecCon{}} = True
+    isRecordPattern _                           = False
 suggestBindRewrites _ _ _ _ = []
 
 -- | Suggestions for the "inline this" feature. Surface suggestions on where
