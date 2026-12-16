@@ -460,7 +460,7 @@ suggestBindRewrites originatingFile pos ms_mod FunBind {fun_id = L (locA -> l') 
   , triviallySelectable fun_matches
   -- Retrie converts argument patterns to expressions for both directions.
   -- Its conPatHelper throws on record constructor patterns (Retrie #28).
-  , not $ any hasRecordPattern (unLoc $ mg_alts fun_matches) =
+  , not $ any hasRecordPattern [pats | L _ Match{m_pats = pats} <- unLoc (mg_alts fun_matches)] =
     let pprNameText = printOutputable rdrName
         pprName = T.unpack pprNameText
         unfoldRewrite =
@@ -475,8 +475,7 @@ suggestBindRewrites originatingFile pos ms_mod FunBind {fun_id = L (locA -> l') 
            in (description, CodeActionKind_RefactorExtract, RunRetrieParams {..})
      in [unfoldRewrite, foldRewrite]
   where
-    hasRecordPattern (L _ match) =
-      everything (||) (False `mkQ` isRecordPattern) (m_pats match)
+    hasRecordPattern = everything (||) (False `mkQ` isRecordPattern)
 
     isRecordPattern :: Pat GhcRn -> Bool
     isRecordPattern ConPat{pat_args = RecCon{}} = True
