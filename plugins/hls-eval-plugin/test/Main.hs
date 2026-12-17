@@ -6,6 +6,7 @@ module Main
   ( main
   ) where
 
+import           Control.Arrow              ((&&&))
 import           Control.Lens               (_Just, folded, preview, view, (^.),
                                              (^..), (^?))
 import           Control.Monad              (join)
@@ -16,7 +17,6 @@ import           Data.List                  (isInfixOf)
 import           Data.List.Extra            (nubOrdOn)
 import qualified Data.Map                   as Map
 import qualified Data.Maybe                 as Maybe
-import           Control.Arrow              ((&&&))
 import qualified Data.Text                  as T
 import           Ide.Plugin.Config          (Config)
 import qualified Ide.Plugin.Config          as Plugin
@@ -296,11 +296,11 @@ executeCodeActionsBackwards doc = do
 -- more than twice.
 -- Filtering out values without a sectionId excludes "Run..." lenses
 executeCmdsBackwards :: [Command] -> Session ()
-executeCmdsBackwards = 
-    mapM_ (executeCmd . snd) 
-      . nubOrdOn fst 
-      . filter (Maybe.isJust . fst) 
-      . fmap (actSectionId &&& id) 
+executeCmdsBackwards =
+    mapM_ (executeCmd . snd)
+      . nubOrdOn fst
+      . filter (Maybe.isJust . fst)
+      . fmap (actSectionId &&& id)
       . reverse
 
 actSectionId :: Command -> Maybe Int

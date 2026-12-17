@@ -32,15 +32,15 @@ descriptor recorder plId =
         { pluginHandlers = mconcat
             [ mkPluginHandler SMethod_TextDocumentCodeAction (Handlers.codeAction recorder)
             , mkPluginHandler SMethod_TextDocumentCodeLens (Handlers.codeLens recorder)
-            , mkPluginHandler SMethod_TextDocumentCodeLens (Run.runCodeLens recorder)
+            , mkPluginHandler SMethod_TextDocumentCodeLens (Run.runnerCodeLens recorder)
             ]
         , pluginCommands =
             [ Handlers.evalCommand recorder plId
-            , Run.runCommand recorder plId
+            , Run.runnerCommand recorder plId
             ]
         , pluginRules =
             rules recorder
-            <> Run.runRules recorder plId
+            <> Run.runnerRules recorder plId
         , pluginConfigDescriptor = defaultConfigDescriptor
                                    { configCustomConfig = mkCustomConfig properties
                                    }

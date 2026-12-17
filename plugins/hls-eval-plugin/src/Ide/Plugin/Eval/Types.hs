@@ -32,9 +32,9 @@ module Ide.Plugin.Eval.Types
       EvalParams(..),
       EvalRunParams (..),
       GetEvalComments(..),
-      GetEvalRunTopLevelDecls (..),
-      RunTopLevelDecls (..),
-      DeclRunner (..),
+      GetEvalRunTargets (..),
+      RunTarget (..),
+      Runner (..),
       IsEvaluating(..),
       nullComments)
 where
@@ -210,28 +210,30 @@ instance NFData   IsEvaluating
 
 type instance RuleResult IsEvaluating = Bool
 
-data GetEvalRunTopLevelDecls = GetEvalRunTopLevelDecls
+data GetEvalRunTargets = GetEvalRunTargets
     deriving (Eq, Show, Generic)
 
-instance Hashable GetEvalRunTopLevelDecls
-instance NFData   GetEvalRunTopLevelDecls
+instance Hashable GetEvalRunTargets
+instance NFData   GetEvalRunTargets
 
-type instance RuleResult GetEvalRunTopLevelDecls = RunTopLevelDecls
+type instance RuleResult GetEvalRunTargets = [RunTarget]
 
-data DeclRunner = DeclRunner
-    { declRunnerQualifiedName :: Text
-    , declRunnerFilePath      :: FilePath
+data Runner = Runner
+    { qualifiedName  :: Text
+    , runnerFilePath :: FilePath
     }
     deriving (Show, Eq, Ord, Generic, ToJSON, FromJSON)
 
-instance NFData DeclRunner
+instance NFData Runner
 
-data RunTopLevelDecls = RunTopLevelDecls
-    { getRunTopLevelDecls :: [(Range, Text, Maybe DeclRunner)]
+data RunTarget = RunTarget
+    { targetRange :: Range
+    , value       :: Text
+    , runner      :: Maybe Runner
     }
     deriving (Show, Eq, Ord, Generic)
 
-instance NFData RunTopLevelDecls
+instance NFData RunTarget
 
 data GetEvalComments = GetEvalComments
     deriving (Eq, Show, Generic)
@@ -320,6 +322,6 @@ data EvalParams = EvalParams
 data EvalRunParams = EvalRunParams
     { module_ :: !TextDocumentIdentifier
     , value   :: !Text
-    , runner  :: !(Maybe DeclRunner)
+    , runner  :: !(Maybe Runner)
     }
     deriving (Eq, Show, Generic, FromJSON, ToJSON)

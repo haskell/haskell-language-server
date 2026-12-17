@@ -261,9 +261,12 @@ runEvalCmd recorder plId st mtoken EvalParams{..} =
             pluginWithIndefiniteProgress "Evaluating" mtoken Cancellable $ \_updater ->
                 runExceptT $ response' cmd
 
-data SessionMode 
+data SessionMode
     = SessionModeTypeOnly
-    | SessionModeBytecode Bool 
+    -- ^ Produce interfaces, but no runnable code
+    | SessionModeBytecode Bool
+    -- ^ Produce runnable code
+    -- The flag indicates whether the QuickCheck package should be added
     deriving Eq
 
 
