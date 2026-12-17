@@ -179,74 +179,80 @@ importRunnerModule RunnerModule{runnerModuleName} = do
     ctx <- getContext
     setContext $ IIDecl ((simpleImportDecl runnerModuleName) {ideclQualified = QualifiedPre}) : ctx
 
+runningCompletelyDisabled :: EvalConfig  -> Bool
+runningCompletelyDisabled (EvalConfig {..}) = not eval_cfg_run_io && null eval_cfg_runner_files
 
 runnerRules ::  Recorder (WithPriority Log) -> PluginId -> Rules ()
 runnerRules recorder plId = defineNoDiagnostics (cmapWithPrio LogShake recorder) $ \GetEvalRunTargets nfp -> do
-        parsed <- use_ GetParsedModule nfp
-        typecheck <- use_ TypeCheck nfp
-        evalCfg <- getEvalConfig plId
-        let tcGblEnv = typecheck
-                & tmrTypechecked
-            typeEnv = tcg_type_env tcGblEnv
-            signatureRanges = Map.fromList $ do
-                L l (SigD _ (TypeSig _ names _)) <- hsmodDecls . unLoc . pm_parsed_source $ parsed
-                name <- names
-                let signatureName = occName . unLoc $ name
-                signatureRange <- toList . srcSpanToRange . getLoc $ l
-                return (signatureName, signatureRange)
+    evalCfg <- getEvalConfig plId
+    if runningCompletelyDisabled evalCfg
+        then pure . Just $ []
+        else do
+            parsed <- use_ GetParsedModule nfp
+            typecheck <- use_ TypeCheck nfp
+            let tcGblEnv = typecheck
+                    & tmrTypechecked
+                typeEnv = tcg_type_env tcGblEnv
+                signatureRanges = Map.fromList $ do
+                    L l (SigD _ (TypeSig _ names _)) <- hsmodDecls . unLoc . pm_parsed_source $ parsed
+                    name <- names
+                    let signatureName = occName . unLoc $ name
+                    signatureRange <- toList . srcSpanToRange . getLoc $ l
+                    return (signatureName, signatureRange)
 
-            lookupId name =
-                case lookupTypeEnv typeEnv name of
-                    Just (AnId ident) -> Just (name, ident)
-                    _                 -> Nothing
+                lookupId name =
+                    case lookupTypeEnv typeEnv name of
+                        Just (AnId ident) -> Just (name, ident)
+                        _                 -> Nothing
 
-            topLevelIds = tcGblEnv
-                & tcg_rdr_env
-                & globalRdrEnvElts
-                & filter isLocalGRE
-                & mapMaybe (lookupId . gre_name)
+                topLevelIds = tcGblEnv
+                    & tcg_rdr_env
+                    & globalRdrEnvElts
+                    & filter isLocalGRE
+                    & mapMaybe (lookupId . gre_name)
 
-        ghcSession <- initialiseSessionForEval SessionModeTypeOnly nfp
+            runnerFiles <- filter (/= nfp) <$> resolveRunnerFiles plId
 
-        runnerFiles <- filter (/= nfp) <$> resolveRunnerFiles plId
+            (loadFailures, runnerModules) <-
+                if null runnerFiles
+                    then pure $ ([], [])
+                    else do
+                        ghcSession <- initialiseSessionForEval SessionModeTypeOnly nfp
+                        partitionEithers <$> traverse (loadRunnerModule TypeCheckOnly ghcSession) runnerFiles
 
-        (loadFailures, runnerModules) <- partitionEithers <$> traverse (loadRunnerModule TypeCheckOnly ghcSession) runnerFiles
+            forM_ loadFailures $ logWith recorder Error . LogRunnerFileDiagnostics
 
-        forM_ loadFailures $ logWith recorder Error . LogRunnerFileDiagnostics
+            let lensRange name =
+                    toList (
+                        (Map.lookup (occName name) signatureRanges)
+                        <|> (srcSpanToRange (nameSrcSpan name))
+                        )
 
-        let lensRange name =
-                toList (
-                    (Map.lookup (occName name) signatureRanges)
-                    <|> (srcSpanToRange (nameSrcSpan name))
-                    )
+            let ioUnitTargets = do
+                    guard . eval_cfg_run_io $ evalCfg
+                    (name, ident) <- topLevelIds
+                    guard . isIOUnit . idType $ ident
+                    let nameAsText = T.pack . occNameString . occName $ name
+                    range <- lensRange name
+                    return $ RunTarget range nameAsText Nothing
 
-        let ioUnitTargets = do
-                guard . eval_cfg_run_io $ evalCfg
-                (name, ident) <- topLevelIds
-                guard . isIOUnit . idType $ ident
-                let nameAsText = T.pack . occNameString . occName $ name
-                range <- lensRange name
-                return $ RunTarget range nameAsText Nothing
-
-        targetsWithRunners <-  fmap (concatMap catMaybes) . forM runnerModules $ \runnerModule ->
-            liftIO $ evalGhcEnv (runnerModuleEnv runnerModule) $ do
-                importRunnerModule runnerModule
-                sequence $ do
-                    (valueName, _) <- topLevelIds
-                    runnerName <- runnerModuleNames runnerModule
-                    range <- lensRange valueName
-                    let valueNameAsText = (T.pack . occNameString . occName $ valueName)
-                        expr = "(" <> runnerName <> ") (" <> valueNameAsText <> ")"
-                    return $ (do
-                            resultType <-
-                                GHC.exprType TM_Default (T.unpack expr)
-                            return $ if isIOUnit resultType
-                                then Just $ RunTarget range valueNameAsText (Just $ Runner runnerName (runnerModuleFilePath runnerModule))
-                                else Nothing
-                        ) `catch` \(_ :: SomeException) -> pure Nothing
-
-
-        pure . Just $ (ioUnitTargets <> targetsWithRunners)
+            targetsWithRunners <-  fmap (concatMap catMaybes) . forM runnerModules $ \runnerModule ->
+                liftIO $ evalGhcEnv (runnerModuleEnv runnerModule) $ do
+                    importRunnerModule runnerModule
+                    sequence $ do
+                        (valueName, _) <- topLevelIds
+                        runnerName <- runnerModuleNames runnerModule
+                        range <- lensRange valueName
+                        let valueNameAsText = (T.pack . occNameString . occName $ valueName)
+                            expr = "(" <> runnerName <> ") (" <> valueNameAsText <> ")"
+                        return $ (do
+                                resultType <-
+                                    GHC.exprType TM_Default (T.unpack expr)
+                                return $ if isIOUnit resultType
+                                    then Just $ RunTarget range valueNameAsText (Just $ Runner runnerName (runnerModuleFilePath runnerModule))
+                                    else Nothing
+                            ) `catch` \(_ :: SomeException) -> pure Nothing
+            pure . Just $ (ioUnitTargets <> targetsWithRunners)
 mkRunCommands :: Recorder (WithPriority Log) -> IdeState -> PluginId -> TextDocumentIdentifier -> ExceptT PluginError (HandlerM Config) [(Range, Command)]
 mkRunCommands recorder st plId textDocument =
     let dbg = logWith recorder Debug
