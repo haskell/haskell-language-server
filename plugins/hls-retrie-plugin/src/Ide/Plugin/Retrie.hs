@@ -459,8 +459,9 @@ suggestBindRewrites originatingFile pos ms_mod FunBind {fun_id = L (locA -> l') 
   | pos `isInsideSrcSpan` l'
   , triviallySelectable fun_matches
   -- Retrie converts argument patterns to expressions for both directions.
-  -- Its conPatHelper throws on record constructor patterns (Retrie #28).
-  , not $ any hasRecordPattern [pats | L _ Match{m_pats = pats} <- unLoc (mg_alts fun_matches)] =
+  -- Its conPatHelper throws on record constructor patterns.
+  -- See https://github.com/facebookincubator/retrie/issues/28.
+  , not $ any (hasRecordPattern . hsLMatchPats) (unLoc $ mg_alts fun_matches) =
     let pprNameText = printOutputable rdrName
         pprName = T.unpack pprNameText
         unfoldRewrite =
