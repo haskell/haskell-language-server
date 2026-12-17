@@ -1,10 +1,7 @@
-{-# LANGUAGE CPP                       #-}
-{-# LANGUAGE DuplicateRecordFields     #-}
-{-# LANGUAGE ExtendedDefaultRules      #-}
-{-# LANGUAGE NoMonomorphismRestriction #-}
-{-# LANGUAGE OverloadedStrings         #-}
-{-# LANGUAGE RecordWildCards           #-}
-{-# OPTIONS_GHC -Wno-type-defaults #-}
+{-# LANGUAGE CPP                   #-}
+{-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE OverloadedStrings     #-}
+{-# LANGUAGE RecordWildCards       #-}
 module Ide.Plugin.Eval.Run
 ( runnerCodeLens
 , runnerCommand
@@ -12,35 +9,23 @@ module Ide.Plugin.Eval.Run
 ) where
 
 import           Control.Applicative                  (Alternative ((<|>)))
+import           Control.Arrow                        (left)
 import           Control.Lens                         ((&))
 import           Control.Monad                        (forM, forM_, guard)
+import           Control.Monad.Catch                  (SomeException, catch)
 import           Control.Monad.IO.Class               (MonadIO (liftIO))
+import           Control.Monad.Trans                  (lift)
 import           Control.Monad.Trans.Except           (ExceptT (..), runExceptT)
 import           Data.Aeson                           (toJSON)
+import           Data.Either                          (partitionEithers)
 import           Data.Foldable                        (toList, traverse_)
 import qualified Data.Map                             as Map
 import           Data.Maybe                           (catMaybes, isJust,
                                                        mapMaybe)
+import qualified Data.Set                             as Set
 import           Data.Text                            (Text)
 import qualified Data.Text                            as T
-import           Development.IDE.Core.Rules           (IdeState)
-import           Development.IDE.GHC.Compat           hiding (typeKind,
-                                                       unitState)
-import           Development.IDE.GHC.Util             (evalGhcEnv)
-import           Development.IDE.Types.Location       (toNormalizedFilePath')
-import           GHC                                  (execOptions, exprType,
-                                                       noBackend)
-
-
-import           Development.IDE.Core.RuleTypes       (TypeCheck (..),
-                                                       tmrTypechecked)
-
-import           Development.IDE.Core.PluginUtils
-#if MIN_VERSION_ghc(9,13,0)
-import           GHC.Types.Avail                      (DetOrdAvails (DefinitelyDeterministicAvails),
-                                                       sortAvails)
-import           GHC.Types.Name.Set                   (nameSetElemsStable)
-#endif
+import qualified Data.Text.Mixed.Rope                 as Rope
 import           Development.IDE                      (Action, FileDiagnostic,
                                                        GetParsedModule (GetParsedModule),
                                                        ModSummaryResult (msrModSummary),
@@ -51,7 +36,22 @@ import           Development.IDE                      (Action, FileDiagnostic,
                                                        getFileExists,
                                                        showDiagnostics,
                                                        srcSpanToRange, use_)
+import           Development.IDE.Core.Compile         (getModSummaryFromImports)
+import           Development.IDE.Core.PluginUtils
 import           Development.IDE.Core.PositionMapping (toCurrentRange)
+import           Development.IDE.Core.Rules           (IdeState)
+import           Development.IDE.Core.RuleTypes       (TypeCheck (..),
+                                                       tmrTypechecked)
+import           Development.IDE.Core.Shake           (ShakeExtras (lspEnv),
+                                                       getShakeExtras)
+import           Development.IDE.GHC.Compat
+import           Development.IDE.GHC.Compat.Util      (stringToStringBuffer)
+import           Development.IDE.GHC.Util             (evalGhcEnv)
+import           Development.IDE.Types.Location       (toNormalizedFilePath')
+import           GHC                                  (execOptions, exprType,
+                                                       noBackend)
+import           GHC.Driver.Env                       (hsc_all_home_unit_ids)
+import           GHC.Driver.Pipeline                  (compileOne')
 import           GHC.Tc.Utils.TcType                  (isUnitTy,
                                                        tcSplitIOType_maybe)
 import           GHC.Types.TypeEnv                    (lookupTypeEnv)
@@ -61,37 +61,24 @@ import           Ide.Plugin.Error                     (PluginError (PluginInvali
 import           Ide.Plugin.Eval.Code                 (execStmtCaptureResult)
 import           Ide.Plugin.Eval.Config               (EvalConfig (..),
                                                        getEvalConfig)
+import           Ide.Plugin.Eval.Handlers             (SessionMode (..),
+                                                       enqueueSession,
+                                                       evalSetup,
+                                                       initialiseSessionForEval)
 import           Ide.Plugin.Eval.Types                hiding (unLoc)
 import           Ide.Plugin.Eval.Util                 (timed)
 import           Ide.Types
 import           Language.LSP.Protocol.Message
 import           Language.LSP.Protocol.Types
 import           Language.LSP.Server
-#if MIN_VERSION_ghc(9,11,0)
-import           GHC.Unit.Module.ModIface             (IfaceTopEnv (..))
-#endif
-
-import           Control.Arrow                        (left)
-import           Control.Monad.Catch                  (SomeException, catch)
-import           Control.Monad.Trans                  (lift)
-import           Data.Either                          (partitionEithers)
-import qualified Data.Set                             as Set
-import qualified Data.Text.Mixed.Rope                 as Rope
-import           Development.IDE.Core.Compile         (getModSummaryFromImports)
-import           Development.IDE.Core.Shake           (ShakeExtras (lspEnv),
-                                                       getShakeExtras)
-import           Development.IDE.GHC.Compat.Util      (stringToStringBuffer)
-import           GHC.Driver.Env                       (hsc_all_home_unit_ids,
-                                                       hsc_home_unit)
-import           GHC.Driver.Pipeline                  (compileOne')
-import           GHC.Unit.Finder                      (addHomeModuleToFinder)
-import           Ide.Plugin.Eval.Handlers             (SessionMode (..),
-                                                       enqueueSession,
-                                                       evalSetup,
-                                                       initialiseSessionForEval)
 import qualified Language.LSP.Server                  as LSP
 import           System.Directory.Extra               (makeAbsolute)
 import           System.FilePath                      (isAbsolute, (</>))
+
+#if !MIN_VERSION_ghc(9,11,0)
+import           GHC.Driver.Env                       (hsc_home_unit)
+import           GHC.Unit.Finder                      (addHomeModuleToFinder)
+#endif
 
 runnerCommandName :: CommandId
 runnerCommandName = "runnerCommand"

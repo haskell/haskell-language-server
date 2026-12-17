@@ -44,6 +44,7 @@ import           Data.String                                  (IsString)
 import           Data.Text                                    (Text)
 import qualified Data.Text                                    as T
 import qualified Data.Text.Utf16.Rope.Mixed                   as Rope
+import           Development.IDE (Action)
 import           Development.IDE.Core.FileStore               (getUriContents, setSomethingModified)
 import           Development.IDE.Core.Rules                   (IdeState,
                                                                runAction)
@@ -129,9 +130,6 @@ import qualified Language.LSP.Protocol.Lens                   as L
 import           Language.LSP.Protocol.Message
 import           Language.LSP.Protocol.Types
 import           Language.LSP.Server
-import GHC.Unit.Module.ModDetails (emptyModDetails)
-import Development.IDE (Action)
-import GHC.Driver.Pipeline (link)
 #if MIN_VERSION_ghc(9,11,0)
 import           GHC.Unit.Module.ModIface                     (IfaceTopEnv (..))
 #endif
