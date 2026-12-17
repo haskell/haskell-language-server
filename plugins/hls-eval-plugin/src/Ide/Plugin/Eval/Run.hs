@@ -26,7 +26,7 @@ import           Data.Maybe                           (catMaybes, isJust,
 import qualified Data.Set                             as Set
 import           Data.Text                            (Text)
 import qualified Data.Text                            as T
-import qualified Data.Text.Mixed.Rope                 as Rope
+import qualified Data.Text.Utf16.Rope.Mixed           as Rope
 import           Development.IDE                      (Action, FileDiagnostic,
                                                        GetParsedModule (GetParsedModule),
                                                        ModSummaryResult (msrModSummary),
