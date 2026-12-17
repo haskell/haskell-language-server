@@ -27,13 +27,7 @@ import           Test.Hls
 import qualified Test.Hls.FileSystem        as FS
 
 main :: IO ()
-main = do
-  -- The "Support IO expressions (stdin)" golden test evaluates getLine twice
-  -- in testdata/TIOStdin.hs. Both reads are expected to reach EOF, as recorded
-  -- in testdata/TIOStdin.expected.hs, because the standalone server empties stdin.
-  -- Redirect stdin before Tasty starts so its terminal reporter sees a stable handle.
-  emptyStdin
-  defaultTestRunner tests
+main = defaultTestRunner tests
 
 evalPlugin :: PluginTestDescriptor Eval.Log
 evalPlugin = mkPluginTestDescriptor Eval.descriptor "eval"
