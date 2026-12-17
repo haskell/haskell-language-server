@@ -152,9 +152,16 @@ loadRunners codegen env runnersFile = do
 #if !MIN_VERSION_ghc(9,11,0)
                         _ <- addHomeModuleToFinder (hsc_FC env) (hsc_home_unit env) modName (ms_location ms)
 #endif
+
+#if MIN_VERSION_ghc(9,13,0)
+                        homeEnv <- loadModulesHome [hmi] graphEnv
+#else
+                        let homeEnv = loadModulesHome [hmi] graphEnv
+#endif
                         let names = filter isValName . concatMap availNames . mi_exports . hm_iface $ hmi
                             qualify n = T.pack (moduleNameString modName <> "." <> occNameString (occName n))
-                            withRunners = findRunners (ms_mod ms) (ms_location ms) (loadModulesHome [hmi] graphEnv)
+
+                            withRunners = findRunners (ms_mod ms) (ms_location ms) homeEnv
                         pure $ Right Runners
                             { runnersEnv = withRunners
                             , runnersModule = modName
