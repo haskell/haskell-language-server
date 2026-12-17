@@ -61,7 +61,7 @@ import           Ide.Plugin.Eval.Code                 (execStmtCaptureResult)
 import           Ide.Plugin.Eval.Config               (EvalConfig (..),
                                                        getEvalConfig)
 import           Ide.Plugin.Eval.Types                hiding (unLoc)
-import           Ide.Plugin.Eval.Util                 (response', timed)
+import           Ide.Plugin.Eval.Util                 (timed)
 import           Ide.Types
 import           Language.LSP.Protocol.Message
 import           Language.LSP.Protocol.Types
@@ -310,7 +310,6 @@ runEvalRunCmd :: Recorder (WithPriority Log) -> PluginId -> CommandFunction IdeS
 runEvalRunCmd recorder _plId st mtoken EvalRunParams{..} =
     let dbg = logWith recorder Debug
         perf = timed (\lbl duration -> dbg $ LogExecutionTime lbl duration)
-        cmd :: ExceptT PluginError (HandlerM Config) WorkspaceEdit
         cmd = do
             let TextDocumentIdentifier{_uri} = module_
             fp <- uriToFilePathE _uri
@@ -340,11 +339,11 @@ runEvalRunCmd recorder _plId st mtoken EvalRunParams{..} =
                 Left error   -> showErrorPopup . T.pack $ error
                 Right output -> traverse_ (logOutputText . T.pack) output
 
-            return $ WorkspaceEdit Nothing Nothing Nothing
+            return $ InR Null
 
      in perf "evalCmd" $ ExceptT $
             pluginWithIndefiniteProgress "Evaluating" mtoken Cancellable $ \_updater ->
-                runExceptT $ response' cmd
+                runExceptT $ cmd
 
 runCommand :: Recorder (WithPriority Log) -> PluginId -> PluginCommand IdeState
 runCommand recorder plId = PluginCommand runCommandName "evaluate" (runEvalRunCmd recorder plId)

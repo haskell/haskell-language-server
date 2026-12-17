@@ -1,3 +1,4 @@
+{-# LANGUAGE GADTs             #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RecordWildCards   #-}
 {-# LANGUAGE ViewPatterns      #-}
@@ -23,6 +24,7 @@ import qualified Ide.Plugin.Eval            as Eval
 import           Ide.Plugin.Eval.Types      (EvalParams (..), Section (..),
                                              evalExprOutput)
 import           Language.LSP.Protocol.Lens (command, range, title)
+import qualified Language.LSP.Protocol.Lens as L
 import           System.FilePath            ((<.>), (</>))
 import           Test.Hls
 import qualified Test.Hls.FileSystem        as FS
@@ -216,6 +218,32 @@ tests =
         let ifaceKeys = filter (\k -> any (`T.isPrefixOf` k) ["GetModIface", "GetModArtefacts"]) keys
         liftIO $ ifaceKeys @?= []
     , goldenWithEval "Works with OPTIONS_GHC -O1" "TGHCOptionO1" "hs"
+  , testGroup "run lenses"
+    [ testCase "A top level IO () gets a Run lens, other values do not" $
+        runSessionWithServerInTmpDir def evalPlugin (mkFs $ FS.directProject "TRun.hs") $ do
+          doc <- openDoc "TRun.hs" "haskell"
+          lenses <- getCodeLenses doc
+          liftIO $ lensTitles lenses @?= ["Run..."]
+    , testCase "The Run lens can be turned off" $
+        runSessionWithServerInTmpDir (changeConfig ["runIo" .= False]) evalPlugin (mkFs $ FS.directProject "TRun.hs") $ do
+          doc <- openDoc "TRun.hs" "haskell"
+          lenses <- getCodeLenses doc
+          liftIO $ lensTitles lenses @?= []
+    , testCase "Clicking Run runs the value" $
+        runSeeingMessages def (mkFs $ FS.directProject "TRun.hs") $ do
+          doc <- openDoc "TRun.hs" "haskell"
+          lenses <- getCodeLenses doc
+          executeLensTitled "Run..." lenses
+          waitForLogMessage "ran main"
+    , testCase "A runners file adds lenses to the values its functions accept" $
+        runSeeingMessages (changeConfig ["actionsFiles" .= ["TRunners.hs" :: T.Text]])
+          (mkFs $ FS.directProject "TRun.hs" <> [FS.copy "TRunners.hs"]) $ do
+          doc <- openDoc "TRun.hs" "haskell"
+          lenses <- getCodeLenses doc
+          liftIO $ lensTitles lenses @?= ["Run...", "Run: TRunners.say"]
+          executeLensTitled "Run: TRunners.say" lenses
+          waitForLogMessage "said hello"
+    ]
   ]
   where
     knownBrokenInWindowsBeforeGHC912 msg =
@@ -286,6 +314,33 @@ executeCmd cmd = do
   _ <- skipManyTill anyMessage (message SMethod_WorkspaceApplyEdit)
   -- liftIO $ print _resp
   pure ()
+
+runSeeingMessages :: Config -> FS.VirtualFileTree -> Session a -> IO a
+runSeeingMessages config tree act =
+  runSessionWithTestConfig def
+    { testLspConfig = config
+    , testPluginDescriptor = evalPlugin
+    , testDirLocation = Right tree
+    , testConfigSession = def { ignoreLogNotifications = False }
+    } (const act)
+
+lensTitles :: [CodeLens] -> [T.Text]
+lensTitles lenses = lenses ^.. folded . command . _Just . title
+
+executeLensTitled :: T.Text -> [CodeLens] -> Session ()
+executeLensTitled wanted lenses =
+  case [c | c <- lenses ^.. folded . command . _Just, c ^. title == wanted] of
+    [cmd]   -> executeCommand cmd
+    matches -> liftIO $ assertFailure $
+      "Expected a single lens titled " <> show wanted <> ", got " <> show (length matches)
+
+waitForLogMessage :: T.Text -> Session ()
+waitForLogMessage expected = skipManyTill anyMessage (satisfyMaybe isExpected)
+  where
+    isExpected :: FromServerMessage -> Maybe ()
+    isExpected (FromServerMess SMethod_WindowLogMessage notification)
+      | notification ^. L.params . L.message == expected = Just ()
+    isExpected _ = Nothing
 
 evalLenses :: FilePath -> IO [CodeLens]
 evalLenses path = runSessionWithServerInTmpDir def evalPlugin (mkFs cabalProjectFS) $ do
