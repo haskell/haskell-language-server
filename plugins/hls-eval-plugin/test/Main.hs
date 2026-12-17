@@ -236,7 +236,7 @@ tests =
           executeLensTitled "Run..." lenses
           waitForLogMessage "ran main"
     , testCase "A runners file adds lenses to the values its functions accept" $
-        runSeeingMessages (changeConfig ["actionsFiles" .= ["TRunners.hs" :: T.Text]])
+        runSeeingMessages (changeConfig ["runnerFiles" .= ["TRunners.hs" :: T.Text]])
           (mkFs $ FS.directProject "TRun.hs" <> [FS.copy "TRunners.hs"]) $ do
           doc <- openDoc "TRun.hs" "haskell"
           lenses <- getCodeLenses doc

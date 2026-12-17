@@ -104,7 +104,7 @@ resolveRunnerModules :: PluginId -> Action [NormalizedFilePath]
 resolveRunnerModules plId = do
     evalCfg <- getEvalConfig plId
 
-    let rawFiles = eval_cfg_actions_files evalCfg
+    let rawFiles = eval_cfg_runner_files evalCfg
     shakeExtras <- getShakeExtras
     let root = LSP.resRootPath =<< lspEnv shakeExtras
 

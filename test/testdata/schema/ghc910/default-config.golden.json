@@ -47,10 +47,10 @@
             "codeActionsOn": true,
             "codeLensOn": true,
             "config": {
-                "actionsFiles": [],
                 "diff": true,
                 "exception": false,
-                "runIo": true
+                "runIo": true,
+                "runnerFiles": []
             }
         },
         "explicit-fields": {

@@ -101,12 +101,6 @@
         "scope": "resource",
         "type": "boolean"
     },
-    "haskell.plugin.eval.config.actionsFiles": {
-        "default": [],
-        "markdownDescription": "Path to a module whose exported functions generate eval lenses",
-        "scope": "resource",
-        "type": "array"
-    },
     "haskell.plugin.eval.config.diff": {
         "default": true,
         "markdownDescription": "Enable the diff output (WAS/NOW) of eval lenses",
@@ -124,6 +118,12 @@
         "markdownDescription": "Enable running `IO` actions",
         "scope": "resource",
         "type": "boolean"
+    },
+    "haskell.plugin.eval.config.runnerFiles": {
+        "default": [],
+        "markdownDescription": "Path to a module whose exported functions generate eval lenses",
+        "scope": "resource",
+        "type": "array"
     },
     "haskell.plugin.explicit-fields.codeActionsOn": {
         "default": true,
