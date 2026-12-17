@@ -11,7 +11,8 @@ module Ide.Plugin.Eval.Run
 import           Control.Applicative                  (Alternative ((<|>)))
 import           Control.Arrow                        (left)
 import           Control.Lens                         ((&))
-import           Control.Monad                        (forM, forM_, guard)
+import           Control.Monad                        (filterM, forM, forM_,
+                                                       guard)
 import           Control.Monad.Catch                  (SomeException, catch)
 import           Control.Monad.IO.Class               (MonadIO (liftIO))
 import           Control.Monad.Trans                  (lift)
@@ -79,6 +80,10 @@ import           System.FilePath                      (isAbsolute, (</>))
 import           GHC.Driver.Env                       (hsc_home_unit)
 import           GHC.Unit.Finder                      (addHomeModuleToFinder)
 #endif
+#if MIN_VERSION_ghc(9,13,0)
+import           GHC.Driver.Env                       (setModuleGraph)
+import           GHC.Unit.Home.Graph                  (lookupHug)
+#endif
 
 runnerCommandName :: CommandId
 runnerCommandName = "runnerCommand"
@@ -128,13 +133,8 @@ loadRunnerModule mode env runnerFile = do
             Right msr -> do
                 let ms = msrModSummary msr
                     modName = moduleName (ms_mod ms)
-                    homeDeps =
-                        [ NodeKey_Module (ModNodeKeyWithUid (GWIB imported NotBoot) uid)
-                        | (_, L _ imported) <- ms_textual_imps ms
-                        , uid <- Set.toList (hsc_all_home_unit_ids env)
-                        , isJust (lookupHug (hsc_HUG env) uid imported)
-                        ]
-                    graphEnv = env { hsc_mod_graph = extendMG (hsc_mod_graph env) homeDeps ms }
+                homeDeps <- homeImportKeys env ms
+                let graphEnv = addToModuleGraph ms homeDeps env
                 compiled <- catchSrcErrors (hsc_dflags env) "runner" $
                     compileOne' Nothing graphEnv ms 1 1 Nothing emptyHomeModInfoLinkable
                 case compiled of
@@ -161,15 +161,48 @@ loadRunnerModule mode env runnerFile = do
                             }
 
 
+homeImportKeys :: HscEnv -> ModSummary -> IO [NodeKey]
+homeImportKeys env ms = map toKey <$> filterM isHomeModule candidates
+  where
+    candidates =
+        [ (uid, imported)
+        | imported <- importedNames
+        , uid <- Set.toList (hsc_all_home_unit_ids env)
+        ]
+    toKey (uid, imported) = NodeKey_Module (ModNodeKeyWithUid (GWIB imported NotBoot) uid)
+#if MIN_VERSION_ghc(9,13,0)
+    importedNames = [unLoc imported | (_, _, imported) <- ms_textual_imps ms]
+    isHomeModule (uid, imported) = isJust <$> lookupHug (hsc_HUG env) uid imported
+#else
+    importedNames = [unLoc imported | (_, imported) <- ms_textual_imps ms]
+    isHomeModule (uid, imported) = pure . isJust $ lookupHug (hsc_HUG env) uid imported
+#endif
+
+addToModuleGraph :: ModSummary -> [NodeKey] -> HscEnv -> HscEnv
+#if MIN_VERSION_ghc(9,13,0)
+addToModuleGraph ms deps env = setModuleGraph graph env
+  where
+    node = ModuleNode (mkNormalEdge <$> deps) (ModuleNodeCompile ms)
+    graph = mkModuleGraph (node : mgModSummaries' (hsc_mod_graph env))
+#else
+addToModuleGraph ms deps env = env { hsc_mod_graph = extendMG (hsc_mod_graph env) deps ms }
+#endif
+
 makeModuleFindable :: Module -> ModLocation -> HscEnv -> HscEnv
 #if MIN_VERSION_ghc(9,11,0)
 makeModuleFindable mdl loc env = env { hsc_FC = fc { lookupFinderCache = lookupRunnerModule } }
   where
     fc = hsc_FC env
     installed = installedModule (toUnitId (moduleUnit mdl)) (moduleName mdl)
+#if MIN_VERSION_ghc(9,13,0)
+    lookupRunnerModule im
+        | im == installed = pure (Just (InstalledFound loc))
+        | otherwise = lookupFinderCache fc im
+#else
     lookupRunnerModule key@(GWIB im _)
         | im == installed = pure (Just (InstalledFound loc im))
         | otherwise = lookupFinderCache fc key
+#endif
 #else
 makeModuleFindable _ _ env = env
 #endif

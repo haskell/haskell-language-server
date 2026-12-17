@@ -6,7 +6,6 @@ module Ide.Plugin.Eval.Config
   , EvalConfig(..)
   ) where
 
-import           Data.Text             (Text)
 import           Development.IDE
 import           Ide.Plugin.Properties
 import           Ide.Types             (PluginId)
