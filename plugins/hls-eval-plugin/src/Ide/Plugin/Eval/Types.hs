@@ -34,6 +34,7 @@ module Ide.Plugin.Eval.Types
       GetEvalComments(..),
       GetEvalRunTopLevelDecls (..),
       RunTopLevelDecls (..),
+      DeclRunner (..),
       IsEvaluating(..),
       nullComments)
 where
@@ -48,7 +49,8 @@ import           Data.Map.Strict                 (Map)
 import           Data.String                     (IsString (..))
 import           Data.Text                       (Text)
 import qualified Data.Text                       as T
-import           Development.IDE                 (Range, RuleResult, FileDiagnostic, showDiagnostics)
+import           Development.IDE                 (FileDiagnostic, Range,
+                                                  RuleResult, showDiagnostics)
 import qualified Development.IDE.Core.Shake      as Shake
 import qualified Development.IDE.GHC.Compat.Core as Core
 import           Development.IDE.Graph.Classes
@@ -124,7 +126,7 @@ instance Pretty Log where
         LogRunEvalExprResults results ->  "EVAL EXPR RESULTS" <+> viaShow results
         LogRunEvalExprEdits edits -> "EVAL EXPR EDIT" <+> viaShow edits
         LogEvalFlags flags -> "{:SET" <+> pretty flags
-        
+
         LogRunnerFileDiagnostics diagnostics -> "Runner File" <+> pretty (showDiagnostics diagnostics)
         LogEvalPreSetDynFlags dynFlags -> "pre set" <+> pretty (showDynFlags dynFlags)
         LogEvalParsedFlags eans -> "parsed flags" <+> viaShow (eans
@@ -216,8 +218,16 @@ instance NFData   GetEvalRunTopLevelDecls
 
 type instance RuleResult GetEvalRunTopLevelDecls = RunTopLevelDecls
 
+data DeclRunner = DeclRunner
+    { declRunnerQualifiedName :: Text
+    , declRunnerFilePath      :: FilePath
+    }
+    deriving (Show, Eq, Ord, Generic, ToJSON, FromJSON)
+
+instance NFData DeclRunner
+
 data RunTopLevelDecls = RunTopLevelDecls
-    { ioUnitDecls :: [(Range, Text)]
+    { getRunTopLevelDecls :: [(Range, Text, Maybe DeclRunner)]
     }
     deriving (Show, Eq, Ord, Generic)
 
@@ -310,6 +320,6 @@ data EvalParams = EvalParams
 data EvalRunParams = EvalRunParams
     { module_ :: !TextDocumentIdentifier
     , value   :: !Text
-    , runner  :: !(Maybe Text)
+    , runner  :: !(Maybe DeclRunner)
     }
     deriving (Eq, Show, Generic, FromJSON, ToJSON)
