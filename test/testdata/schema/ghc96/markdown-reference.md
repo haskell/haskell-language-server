@@ -17,6 +17,8 @@
 ## eval
 | Property | Description | Default | Allowed values |
 | --- | --- | --- | --- |
+| `actionsFiles` | Path to a module whose exported functions generate eval lenses | `TODO: Array values` |  &nbsp;  |
+| `runIo` | Enable running `IO` actions | `True` |  &nbsp;  |
 | `exception` | Enable marking exceptions with `*** Exception:` similarly to doctest and GHCi. | `False` |  &nbsp;  |
 | `diff` | Enable the diff output (WAS/NOW) of eval lenses | `True` |  &nbsp;  |
 

@@ -15,6 +15,7 @@ import           Data.List                  (isInfixOf)
 import           Data.List.Extra            (nubOrdOn)
 import qualified Data.Map                   as Map
 import qualified Data.Maybe                 as Maybe
+import           Control.Arrow              ((&&&))
 import qualified Data.Text                  as T
 import           Ide.Plugin.Config          (Config)
 import qualified Ide.Plugin.Config          as Plugin
@@ -264,13 +265,19 @@ executeCodeActionsBackwards doc = do
 
 -- Execute commands backwards, nubbing elements to avoid
 -- evaluating the same section with multiple tests
--- more than twice
+-- more than twice.
+-- Filtering out values without a sectionId excludes "Run..." lenses
 executeCmdsBackwards :: [Command] -> Session ()
-executeCmdsBackwards = mapM_ executeCmd . nubOrdOn actSectionId . reverse
+executeCmdsBackwards = 
+    mapM_ (executeCmd . snd) 
+      . nubOrdOn fst 
+      . filter (Maybe.isJust . fst) 
+      . fmap (actSectionId &&& id) 
+      . reverse
 
-actSectionId :: Command -> Int
-actSectionId Command{_arguments = Just [fromJSON -> Success EvalParams{..}]} = evalId
-actSectionId _ = error "Invalid CodeLens"
+actSectionId :: Command -> Maybe Int
+actSectionId Command{_arguments = Just [fromJSON -> Success EvalParams{..}]} = Just evalId
+actSectionId _ = Nothing
 
 -- Execute command and wait for result
 executeCmd :: Command -> Session ()

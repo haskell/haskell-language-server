@@ -50,8 +50,10 @@
             "codeActionsOn": true,
             "codeLensOn": true,
             "config": {
+                "actionsFiles": [],
                 "diff": true,
-                "exception": false
+                "exception": false,
+                "runIo": true
             }
         },
         "explicit-fields": {

@@ -101,6 +101,12 @@
         "scope": "resource",
         "type": "boolean"
     },
+    "haskell.plugin.eval.config.actionsFiles": {
+        "default": [],
+        "markdownDescription": "Path to a module whose exported functions generate eval lenses",
+        "scope": "resource",
+        "type": "array"
+    },
     "haskell.plugin.eval.config.diff": {
         "default": true,
         "markdownDescription": "Enable the diff output (WAS/NOW) of eval lenses",
@@ -110,6 +116,12 @@
     "haskell.plugin.eval.config.exception": {
         "default": false,
         "markdownDescription": "Enable marking exceptions with `*** Exception:` similarly to doctest and GHCi.",
+        "scope": "resource",
+        "type": "boolean"
+    },
+    "haskell.plugin.eval.config.runIo": {
+        "default": true,
+        "markdownDescription": "Enable running `IO` actions",
         "scope": "resource",
         "type": "boolean"
     },
