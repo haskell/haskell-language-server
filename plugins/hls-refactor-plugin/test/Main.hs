@@ -3108,9 +3108,7 @@ addInstanceConstraintTests = let
     liftIO $ assertBool "Expected a diagnostic" (not $ null diagnostics)
     forM_ diagnostics $ \diagnostic -> do
       actions <- getCodeActions doc (diagnostic ^. L.range)
-      let titles = [action ^. L.title | InR action <- actions]
-      liftIO $ assertBool ("Unexpected instance constraint action in " ++ show titles) $
-        all (not . T.isSuffixOf " to the context of the instance declaration") titles
+      liftIO $ actions @?= []
 
   in testGroup "add instance constraint"
   [ check

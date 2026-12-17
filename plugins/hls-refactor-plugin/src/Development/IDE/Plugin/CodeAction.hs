@@ -1306,6 +1306,7 @@ suggestConstraint dflags (Just hscEnv) (Just tmr) ps fd = fromMaybe [] $ do
   let mc = printOutputableQualified pprCtx predicate
       parsedSource = if ghcVersion >= GHC910 then ps else makeDeltaAst ps
       validInInstance = validInstanceConstraint dflags (report ^. reportContextL) predicate
+  -- The error site sits in exactly one of the two, so at most one fires.
   pure $ suggestFunctionConstraint parsedSource diag mc
       ++ [action | validInInstance, action <- suggestInstanceConstraint parsedSource diag mc]
   where
