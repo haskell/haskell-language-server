@@ -91,6 +91,7 @@ module Development.IDE.GHC.Compat(
     noUnfolding,
 #if !MIN_VERSION_ghc(9,13,0)
     loadExpr,
+    unLocWithUserRdr,
 #endif
     byteCodeGen,
     bc_bcos,
@@ -509,3 +510,9 @@ recDotDot x =
 extract_cons :: DataDefnCons a -> [a]
 extract_cons (NewTypeCon x)      = [x]
 extract_cons (DataTypeCons _ xs) = xs
+
+-- Shim for older GHCs to avoid CPP in imports.
+#if !MIN_VERSION_ghc(9,13,0)
+unLocWithUserRdr :: GenLocated l e -> e
+unLocWithUserRdr = unLoc
+#endif

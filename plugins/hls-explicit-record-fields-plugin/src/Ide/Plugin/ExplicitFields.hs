@@ -75,8 +75,8 @@ import           Development.IDE.GHC.Compat           (FieldLabel (flSelector),
                                                        mkPrintUnqualifiedDefault,
                                                        nameOccName, nameSrcSpan,
                                                        pprNameUnqualified,
-                                                       recDotDot, tcg_rdr_env,
-                                                       unLoc)
+                                                       recDotDot, renamedGroup,
+                                                       tcg_rdr_env, unLoc)
 import           Development.IDE.GHC.Compat.Core      (Extension (NamedFieldPuns),
                                                        HsExpr (RecordCon, rcon_flds),
                                                        HsRecField, LHsExpr,
@@ -392,11 +392,7 @@ collectNamesRule = defineNoDiagnostics mempty $ \CollectNames nfp -> runMaybeT $
 -- | Collects all 'Name's of a given source file, to be used
 -- in the variable usage analysis.
 getNames :: TcModuleResult -> UniqFM Name [Name]
-#if __GLASGOW_HASKELL__ < 910
-getNames (tmrRenamed -> (group,_,_,_))   = collectNames group
-#else
-getNames (tmrRenamed -> (group,_,_,_,_)) = collectNames group
-#endif
+getNames = collectNames . renamedGroup . tmrRenamed
 
 data CollectRecords = CollectRecords
                     deriving (Eq, Show, Generic)

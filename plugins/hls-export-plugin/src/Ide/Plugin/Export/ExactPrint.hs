@@ -41,7 +41,7 @@ import           GHC                                       (DeltaPos (..),
                                                             noAnn)
 #endif
 
-import           Language.Haskell.GHC.ExactPrint           (exactPrint,
+import           Language.Haskell.GHC.ExactPrint           (d0, d1, exactPrint,
                                                             getEntryDP,
                                                             setEntryDP)
 
@@ -53,7 +53,7 @@ import           GHC                                       (AddEpAnn (..))
 #endif
 import           Data.Maybe                                (listToMaybe)
 import           Development.IDE.GHC.ExactPrint.Annotation (ensureTrailingComma,
-                                                            epl, isCommaAnn,
+                                                            isCommaAnn,
                                                             removeTrailingCommaAnn,
                                                             trailingAnns,
                                                             withTrailingComma)
@@ -103,28 +103,28 @@ mkTypeAllIE' :: LIEWrappedName GhcPs -> LIE GhcPs
 mkTypeAllIE' w =
   reLocA $ L noSrcSpan $ IEThingAll
 #if MIN_VERSION_ghc(9,11,0)
-    (Nothing, (EpTok (epl 1), EpTok (epl 0), EpTok (epl 0)))
+    (Nothing, (EpTok d1, EpTok d0, EpTok d0))
 #elif MIN_VERSION_ghc(9,9,0)
     ( Nothing
-    , [ AddEpAnn AnnOpenP  (epl 1)
-      , AddEpAnn AnnDotdot (epl 0)
-      , AddEpAnn AnnCloseP (epl 0)
+    , [ AddEpAnn AnnOpenP  d1
+      , AddEpAnn AnnDotdot d0
+      , AddEpAnn AnnCloseP d0
       ]
     )
 #elif MIN_VERSION_ghc(9,8,0)
     ( Nothing
     , addAnns mempty
-        [ AddEpAnn AnnOpenP  (epl 1)
-        , AddEpAnn AnnDotdot (epl 0)
-        , AddEpAnn AnnCloseP (epl 0)
+        [ AddEpAnn AnnOpenP  d1
+        , AddEpAnn AnnDotdot d0
+        , AddEpAnn AnnCloseP d0
         ]
         emptyComments
     )
 #else
     (addAnns mempty
-       [ AddEpAnn AnnOpenP  (epl 1)
-       , AddEpAnn AnnDotdot (epl 0)
-       , AddEpAnn AnnCloseP (epl 0)
+       [ AddEpAnn AnnOpenP  d1
+       , AddEpAnn AnnDotdot d0
+       , AddEpAnn AnnCloseP d0
        ]
        emptyComments)
 #endif

@@ -1,3 +1,5 @@
+{-# LANGUAGE CPP #-}
+
 module Ide.Plugin.Cabal.Completion.Completer.Paths where
 
 import qualified Data.List                         as List
@@ -132,7 +134,11 @@ sourceDirsExtractionForeignLib name gpd = extractRelativeDirsFromStanza name gpd
 extractRelativeDirsFromStanza ::
   Maybe StanzaName ->
   GenericPackageDescription ->
+#if MIN_VERSION_Cabal_syntax(3,18,0)
+  (GenericPackageDescription -> [(UnqualComponentName, CondTree b a)]) ->
+#else
   (GenericPackageDescription -> [(UnqualComponentName, CondTree b c a)]) ->
+#endif
   (a -> BuildInfo) ->
   [FilePath]
 extractRelativeDirsFromStanza Nothing _ _ _ = []
