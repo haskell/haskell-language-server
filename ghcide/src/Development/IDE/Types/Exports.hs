@@ -24,6 +24,7 @@ module Development.IDE.Types.Exports
 
 import           Control.DeepSeq             (NFData (..), force, ($!!))
 import           Control.Monad
+import           Data.Bifunctor              (first)
 import           Data.Char                   (isUpper)
 import           Data.Hashable               (Hashable)
 import           Data.HashSet                (HashSet)
@@ -162,11 +163,11 @@ mkIdentInfos mod (AvailTC _ nn flds)
 -- | Build both indexes of an 'ExportsMap' from the exported identifiers.
 exportsMapFromIdents :: [IdentInfo] -> ExportsMap
 exportsMapFromIdents idents = ExportsMap
-  { getExportsMap = mkOccEnv_C (<>) (keyWith name)
-  , getModuleExportsMap = listToUFM_C (<>) (keyWith identModuleName)
+  { getExportsMap = mkOccEnv_C (<>) (map (first name) singletons)
+  , getModuleExportsMap = listToUFM_C (<>) (map (first identModuleName) singletons)
   }
   where
-    keyWith f = [(f x, Set.singleton x) | x <- idents]
+    singletons = [(x, Set.singleton x) | x <- idents]
 
 createExportsMap :: [ModIface] -> ExportsMap
 createExportsMap modIfaces =
