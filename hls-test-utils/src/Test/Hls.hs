@@ -199,9 +199,13 @@ data ExpectBroken (k :: BrokenBehavior) a where
 unCurrent :: ExpectBroken 'Current a -> a
 unCurrent (BrokenCurrent a) = a
 
--- | Run main with rerun, limiting each single test case running at most 10 minutes
+-- | Run tests with rerun support and a ten-minute timeout per test.
+-- Set stdin to EOF before Tasty starts so tests match the standalone HLS server.
 defaultTestRunner :: TestTree -> IO ()
-defaultTestRunner = defaultMainWithIngredients ingredientsWithRerun . wrapCliTestOptions . adjustOption (const $ mkTimeout 600000000)
+defaultTestRunner tests = do
+    IDEMain.emptyStdin
+    defaultMainWithIngredients ingredientsWithRerun $
+      wrapCliTestOptions $ adjustOption (const $ mkTimeout 600000000) tests
   where
     ingredients = includingOptions hlsTestOptions : defaultIngredients
     ingredientsWithRerun = [rerunningTests ingredients]
@@ -845,7 +849,7 @@ runSessionWithTestConfig TestConfig{..} session =
     keepAlive (pipeIn, pipeOut) $ do
       server <- async $
           IDEMain.defaultMain (cmapWithPrio LogIDEMain recorderIde)
-              arguments { argsHandleIn = emptyStdin >> pure inR , argsHandleOut = pure outW }
+              arguments { argsHandleIn = pure inR , argsHandleOut = pure outW }
       result <- runSessionWithHandles inW outR sconf' testConfigCaps clientRoot (session root)
       hClose inW
       timeout 3 (wait server) >>= \case
