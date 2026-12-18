@@ -27,6 +27,7 @@ import           Development.IDE.GHC.Error
 import           Development.IDE.GHC.ExactPrint
 import           Development.IDE.GHC.ExactPrint.Annotation
 import           Development.IDE.GHC.ExactPrint.IE
+import           Development.IDE.GHC.ExactPrint.ListItem
 import           Development.IDE.GHC.Util
 import           Development.IDE.Spans.Common
 import           GHC.Exts                               (IsList (fromList))
@@ -34,13 +35,9 @@ import           GHC.Stack                              (HasCallStack)
 import           Development.IDE.GHC.Compat.ExactPrint
 import           Language.LSP.Protocol.Types
 
-import           Control.Lens                           (_head, _last, over)
-import           Data.Bifunctor                         (first)
-import           Data.Maybe                             (fromMaybe, mapMaybe)
 import           Development.IDE.Plugin.CodeAction.Util
 import           GHC                                    (AnnContext (..),
                                                          AnnList (..),
-                                                         DeltaPos (SameLine),
                                                          EpAnn (..),
                                                          IsUnicodeSyntax (NormalSyntax),
                                                          NameAdornment (NameParens),
@@ -142,13 +139,6 @@ dropHsParTy :: LHsType (GhcPass pass) -> LHsType (GhcPass pass)
 dropHsParTy (L _ (HsParTy _ ty)) = ty
 dropHsParTy other                = other
 
-normalizeConstraintDP :: [LocatedAn AnnListItem (HsType GhcPs)] -> [LocatedAn AnnListItem (HsType GhcPs)]
-normalizeConstraintDP [] = []
-normalizeConstraintDP xs = normalizeFirst xs
-  where
-    normalizeFirst (x:rest) = setEntryDP x (SameLine 0) : rest
-    normalizeFirst [] = []
-
 removeConstraint ::
   -- | Predicate: Which context to drop.
   (LHsType GhcPs -> Bool) ->
@@ -162,12 +152,11 @@ removeConstraint toRemove = go . traceAst "REMOVE_CONSTRAINT_input"
 #else
     go (L l it@HsQualTy{hst_ctxt = L l' ctxt, hst_body}) = Rewrite (locA l) $ \_ -> do
 #endif
-      let ctxt' = normalizeConstraintDP $ filter (not . toRemove) ctxt
+      let ctxt' = filterListItems (not . toRemove) ctxt
       return $ case ctxt' of
           [] -> hst_body
           _ -> do
-            let ctxt'' = over _last (first removeTrailingCommaAnn) ctxt'
-            L l $ it{ hst_ctxt = L l' ctxt''
+            L l $ it{ hst_ctxt = L l' ctxt'
                     , hst_body = hst_body
                     }
     go (L _ (HsParTy _ ty)) = go ty
@@ -186,7 +175,6 @@ appendConstraint constraintT = go . traceAst "appendConstraint"
  where
   go (L l it@HsQualTy{hst_ctxt = L l' ctxt}) = Rewrite (locA l) $ \df -> do
     constraint <- liftParseAST df constraintT
-    constraint <- pure $ setEntryDP constraint (SameLine 1)
 #if MIN_VERSION_ghc(9,9,0)
     let l'' = moveCommentsToTheEnd $ fmap (addParensToCtxt close_dp) l'
 #else
@@ -205,10 +193,10 @@ appendConstraint constraintT = go . traceAst "appendConstraint"
             _ -> Nothing
         -- Drop parens only for a lone constraint. In a multi-constraint context
         -- an element's parens may be required.
-        ctxt' = over _last (first addComma) $ case ctxt of
+        ctxt' = case ctxt of
             [c] -> [dropHsParTy c]
             _   -> ctxt
-    return $ L l $ it{hst_ctxt = L l'' $ ctxt' ++ [constraint]}
+    return $ L l $ it{hst_ctxt = L l'' $ appendListItem constraint ctxt'}
   go (L _ HsForAllTy{hst_body}) = go hst_body
   go (L _ (HsParTy _ ty)) = go ty
   go ast@(L l _) = Rewrite (locA l) $ \df -> do
@@ -254,10 +242,6 @@ liftParseAST df s = case parseAST df "" s of
   Right x ->  pure (makeDeltaAst x)
   Left _          -> TransformT $ lift $ Left $ "No parse: " <> s
 
-lastMaybe :: [a] -> Maybe a
-lastMaybe []    = Nothing
-lastMaybe other = Just $ last other
-
 ------------------------------------------------------------------------------
 extendImport :: Maybe String -> String -> LImportDecl GhcPs -> Rewrite
 extendImport mparent identifier lDecl@(L l _) =
@@ -299,7 +283,7 @@ extendImportTopLevel thing (L l it@ImportDecl{..})
     if x `elem` lies
       then TransformT $ lift (Left $ thing <> " already imported")
       else do
-        let lies' = addCommaInImportList lies x
+        let lies' = appendListItem x lies
         return $ L l it{ideclImportList = Just (hide, L l' lies')}
 extendImportTopLevel _ _ = TransformT $ lift $ Left "Unable to extend the import list"
 
@@ -390,10 +374,8 @@ extendImportViaParent df parent child (L l it@ImportDecl{..})
             lies = L l' $ reverse pre ++ [L l'' thing] ++ xs
         return $ L l it'
     | parent == unIEWrappedName ie = do
-        let hasSibling = not $ null lies'
         srcChild <- uniqueSrcSpanT
         let childRdr = reLocA $ L srcChild $ mkRdrUnqual $ mkVarOcc child
-        childRdr <- pure $ setEntryDP childRdr $ SameLine $ if hasSibling then 1 else 0
         let alreadyImported =
               printOutputable (occName (unLoc childRdr))
                 `elem` map (printOutputable @OccName) (listify (const True) lies')
@@ -405,12 +387,11 @@ extendImportViaParent df parent child (L l it@ImportDecl{..})
                                                childRdr
         let it' = it{ideclImportList = Just (hide, lies)}
             lies = L l' $ reverse pre ++
-                [L l'' (IEThingWith l''' twIE NoIEWildcard (over _last fixLast lies' ++ [childLIE])
+                [L l'' (IEThingWith l''' twIE NoIEWildcard (appendListItem childLIE lies')
 #if MIN_VERSION_ghc(9,9,0)
                                     docs
 #endif
                        )] ++ xs
-            fixLast = if hasSibling then first addComma else id
         return $ L l it'
   go hide l' pre (x : xs) = go hide l' (x : pre) xs
   go hide l' pre [] = do
@@ -453,35 +434,9 @@ extendImportViaParent df parent child (L l it@ImportDecl{..})
                                                         Nothing -- TODO preserve docs?
 #endif
 
-          lies' = addCommaInImportList (reverse pre) x
+          lies' = appendListItem x (reverse pre)
       return $ L l it{ideclImportList = Just (hide, L l' lies')}
 extendImportViaParent _ _ _ _ = TransformT $ lift $ Left "Unable to extend the import list via parent"
-
--- Add an item in an import list, taking care of adding comma if needed.
-addCommaInImportList ::
-  -- | Initial list
-  [LocatedAn AnnListItem a]
-  -- | Additional item
-  -> LocatedAn AnnListItem a
-  -> [LocatedAn AnnListItem a]
-addCommaInImportList lies x =
-    fixLast lies ++ [newItem]
-  where
-    -- check if there is an existing trailing comma
-    existingTrailingComma = fromMaybe False $ do
-        L lastItemSrcAnn _ <- lastMaybe lies
-        pure $ any isCommaAnn (trailingAnns lastItemSrcAnn)
-
-    hasSibling = not $ null lies
-
-    -- Setup the new item. It should have a preceding whitespace if it has siblings, and a trailing comma if the
-    -- preceding item already has one.
-    newItem = first (if existingTrailingComma then addComma else id) $
-        setEntryDP x (SameLine $ if hasSibling then 1 else 0)
-
-    -- Add the comma (if needed)
-    fixLast :: [LocatedAn AnnListItem a] -> [LocatedAn AnnListItem a]
-    fixLast = over _last (first (if existingTrailingComma then id else addComma))
 
 unIEWrappedName :: IEWrappedName GhcPs -> String
 unIEWrappedName (occName -> occ) = T.unpack $ printOutputable $ parenSymOcc occ (ppr occ)
@@ -521,15 +476,12 @@ extendHiding symbol (L l idecls) df = do
     Just (EverythingBut, pr) -> pure pr
     Just (Exactly, _) -> TransformT $ lift $
       Left "Unable to extend the hiding list of an explicit import list"
-  let hasSibling = not $ null lies
   src <- uniqueSrcSpanT
   rdr <- liftParseAST df symbol
   rdr <- pure $ modifyAnns rdr $ addParens (isOperator $ unLoc rdr)
   let lie = reLocA $ L src $ IEName noExtField rdr
       x = ieVar lie
-  x <- pure $ if hasSibling then first addComma x else x
-  lies <- pure $ over _head (`setEntryDP` SameLine 1) lies
-  return $ L l idecls{ideclImportList = Just (EverythingBut, L l' $ x : lies)}
+  return $ L l idecls{ideclImportList = Just (EverythingBut, L l' $ prependListItem x lies)}
  where
   isOperator = not . all isAlphaNum . occNameString . rdrNameOcc
 
@@ -547,9 +499,7 @@ deleteFromImport (T.pack -> symbol) (L l idecl) (L lieLoc lies) _ = do
             { ideclImportList = Just (Exactly, edited) }
   pure lidecl'
  where
-  deletedLies =
-    over _last removeTrailingComma $
-    mapMaybe killLie lies
+  deletedLies = mapMaybeListItems killLie lies
   killLie :: LIE GhcPs -> Maybe (LIE GhcPs)
 #if MIN_VERSION_ghc(9,9,0)
   killLie v@(L _ (IEVar _ (L _ (unqualIEWrapName -> nam)) _))

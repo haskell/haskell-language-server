@@ -2270,7 +2270,7 @@ suggestHideShadowTests =
             [ "import Data.Function ((&), on)"
             , "f (&) = (&)"
             ]
-            [ "import Data.Function ( on)"
+            [ "import Data.Function (on)"
             , "f (&) = (&)"
             ]
         , noCodeAction
@@ -3324,7 +3324,7 @@ addFunctionConstraintTests = let
     "preexisting constraint, with haddock comment in type signature"
     "Add `Applicative m` to the context of the type signature for `foo`"
     (incompleteConstraintSourceCodeWithCommentInTypeSignature "")
-    (incompleteConstraintSourceCodeWithCommentInTypeSignature " Applicative m")
+    (incompleteConstraintSourceCodeWithCommentInTypeSignature "Applicative m")
   , checkCodeAction
     "missing Monad constraint"
     "Add `Monad m` to the context of the type signature for `f`"

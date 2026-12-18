@@ -15,8 +15,7 @@ import qualified Data.Text                               as T
 import           Development.IDE
 import           Development.IDE.GHC.Compat
 import           Development.IDE.GHC.Compat.ExactPrint
-import           GHC.Parser.Annotation                   (DeltaPos (..),
-                                                          EpAnn (..),
+import           GHC.Parser.Annotation                   (EpAnn (..),
                                                           EpAnnComments (EpaComments))
 #if MIN_VERSION_ghc(9,11,0)
 import           GHC.Parser.Annotation                   (EpToken (..))

@@ -29,8 +29,7 @@ import           GHC.Types.SrcLoc                          (generatedSrcSpan)
 #endif
 
 #if MIN_VERSION_ghc(9,9,0)
-import           GHC                                       (DeltaPos (..),
-                                                            EpUniToken (..),
+import           GHC                                       (EpUniToken (..),
                                                             IsUnicodeSyntax (NormalSyntax))
 #endif
 
