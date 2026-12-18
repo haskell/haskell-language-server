@@ -21,8 +21,12 @@ import           Control.Monad.Trans
 import           Data.Char                              (isAlphaNum)
 import           Data.Data                              (Data)
 import           Data.Generics                          (listify)
+import           Data.List                              (stripPrefix)
+import           Data.List.Extra                        (stripSuffix)
+import           Data.Maybe                             (fromMaybe)
 import qualified Data.Text                              as T
 import           Development.IDE.GHC.Compat             hiding (Annotation)
+import           Development.IDE.GHC.Compat.Util        (mkFastString)
 import           Development.IDE.GHC.Error
 import           Development.IDE.GHC.ExactPrint
 import           Development.IDE.GHC.ExactPrint.Annotation
@@ -269,22 +273,15 @@ extendImportTopLevel ::
 extendImportTopLevel thing (L l it@ImportDecl{..})
   | Just (hide, L l' lies) <- ideclImportList
   = do
+    when (any (parentNameIs thingFS . unLoc) lies) $
+      TransformT $ lift (Left $ thing <> " already imported")
     src <- uniqueSrcSpanT
     let rdr = reLocA $ L src $ mkRdrUnqual $ mkVarOcc thing
-    let alreadyImported =
-          printOutputable (occName (unLoc rdr))
-            `elem` map (printOutputable @OccName) (listify (const True) lies)
-    when alreadyImported $
-      TransformT $ lift (Left $ thing <> " already imported")
-
-    let lie = reLocA $ L src $ IEName noExtField rdr
-        x = ieVar lie
-
-    if x `elem` lies
-      then TransformT $ lift (Left $ thing <> " already imported")
-      else do
-        let lies' = appendListItem x lies
-        return $ L l it{ideclImportList = Just (hide, L l' lies')}
+        x = ieVar $ reLocA $ L src $ IEName noExtField rdr
+    return $ L l it{ideclImportList = Just (hide, L l' (appendListItem x lies))}
+  where
+    -- Operators arrive parenthesized, as in @(<>)@.
+    thingFS = mkFastString $ fromMaybe thing $ stripPrefix "(" thing >>= stripSuffix ")"
 extendImportTopLevel _ _ = TransformT $ lift $ Left "Unable to extend the import list"
 
 wildCardSymbol :: String

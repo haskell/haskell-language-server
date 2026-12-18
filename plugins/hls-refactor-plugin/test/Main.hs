@@ -1606,6 +1606,26 @@ extendImportTests = testGroup "extend import actions"
                     , "f :: Foo"
                     , "f = undefined"
                     ])
+        , testSession "extend import with a type named like an imported constructor" $ template
+            [("ModuleA.hs", T.unlines
+                    [ "module ModuleA where"
+                    , "data Expr = Var Var"
+                    , "data Var = MkVar"
+                    ])]
+            ("ModuleB.hs", T.unlines
+                    [ "module ModuleB where"
+                    , "import ModuleA (Expr(Var))"
+                    , "f :: Var -> Int"
+                    , "f = undefined"
+                    ])
+            (Range (Position 2 5) (Position 2 8))
+            ["Add Var to the import list of ModuleA"]
+            (T.unlines
+                    [ "module ModuleB where"
+                    , "import ModuleA (Expr(Var), Var)"
+                    , "f :: Var -> Int"
+                    , "f = undefined"
+                    ])
         , testSession "data constructor with two multiline import lists that can be extended with it" $ template
             []
             ("A.hs", T.unlines
