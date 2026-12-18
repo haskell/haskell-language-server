@@ -20,7 +20,6 @@ import           Control.Monad
 import           Control.Monad.Trans
 import           Data.Char                              (isAlphaNum)
 import           Data.Data                              (Data)
-import           Data.Generics                          (listify)
 import           Data.List                              (stripPrefix)
 import           Data.List.Extra                        (stripSuffix)
 import           Data.Maybe                             (fromMaybe)
@@ -32,8 +31,6 @@ import           Development.IDE.GHC.ExactPrint
 import           Development.IDE.GHC.ExactPrint.Annotation
 import           Development.IDE.GHC.ExactPrint.IE
 import           Development.IDE.GHC.ExactPrint.ListItem
-import           Development.IDE.GHC.Util
-import           Development.IDE.Spans.Common
 import           GHC.Exts                               (IsList (fromList))
 import           GHC.Stack                              (HasCallStack)
 import           Development.IDE.GHC.Compat.ExactPrint
@@ -44,7 +41,6 @@ import           GHC                                    (AnnContext (..),
                                                          AnnList (..),
                                                          EpAnn (..),
                                                          IsUnicodeSyntax (NormalSyntax),
-                                                         NameAdornment (NameParens),
                                                          emptyComments
 #if !MIN_VERSION_ghc(9,13,0)
                                                         , reAnnL
@@ -64,7 +60,7 @@ import GHC (AddEpAnn (..),
 #endif
 #if !MIN_VERSION_ghc(9,9,0)
 import           Data.Default                           (Default (..))
-import           GHC                                    (addAnns, ann)
+import           GHC                                    (ann)
 #endif
 
 #if MIN_VERSION_ghc(9,9,0)
@@ -249,13 +245,13 @@ liftParseAST df s = case parseAST df "" s of
 ------------------------------------------------------------------------------
 extendImport :: Maybe String -> String -> LImportDecl GhcPs -> Rewrite
 extendImport mparent identifier lDecl@(L l _) =
-  Rewrite (locA l) $ \df -> do
+  Rewrite (locA l) $ \_ -> do
     case mparent of
       -- This will also work for `ImportAllConstructors`
       -- Parsed source in GHC 9.4 uses absolute position annotation (RealSrcSpan),
       -- while rewriting relies on relative positions. ghc-exactprint has the utility
       -- makeDeltaAst for relativization.
-      Just parent -> extendImportViaParent df parent identifier (makeDeltaAst lDecl)
+      Just parent -> extendImportViaParent parent identifier (makeDeltaAst lDecl)
       _           -> extendImportTopLevel identifier (makeDeltaAst lDecl)
 
 -- | Add an identifier or a data type to import list. Expects a Delta AST
@@ -273,15 +269,14 @@ extendImportTopLevel ::
 extendImportTopLevel thing (L l it@ImportDecl{..})
   | Just (hide, L l' lies) <- ideclImportList
   = do
-    when (any (parentNameIs thingFS . unLoc) lies) $
+    when (any (ieHeadIs thingFS . unLoc) lies) $
       TransformT $ lift (Left $ thing <> " already imported")
     src <- uniqueSrcSpanT
     let rdr = reLocA $ L src $ mkRdrUnqual $ mkVarOcc thing
-        x = ieVar $ reLocA $ L src $ IEName noExtField rdr
+        x = mkIEVar $ reLocA $ L src $ IEName noExtField rdr
     return $ L l it{ideclImportList = Just (hide, L l' (appendListItem x lies))}
   where
-    -- Operators arrive parenthesized, as in @(<>)@.
-    thingFS = mkFastString $ fromMaybe thing $ stripPrefix "(" thing >>= stripSuffix ")"
+    thingFS = mkFastString $ unparen thing
 extendImportTopLevel _ _ = TransformT $ lift $ Left "Unable to extend the import list"
 
 wildCardSymbol :: String
@@ -303,145 +298,55 @@ wildCardSymbol = ".."
 -- import A (Foo, Bar) -> import A (Foo, Bar(..))
 -- import A (Foo, Bar()) -> import A (Foo, Bar(..))
 extendImportViaParent ::
-  DynFlags ->
   -- | parent (already parenthesized if needs)
   String ->
   -- | rendered child
   String ->
   LImportDecl GhcPs ->
   TransformT (Either String) (LImportDecl GhcPs)
-extendImportViaParent df parent child (L l it@ImportDecl{..})
-  | Just (hide, L l' lies) <- ideclImportList = go hide l' [] lies
+extendImportViaParent parent child (L l it@ImportDecl{..})
+  | Just (hide, L l' lies) <- ideclImportList = do
+    lies' <- case break (ieParentIs (occNameFS parentOcc) . unLoc) lies of
+      (pre, entry : post) -> (\entry' -> pre ++ entry' : post) <$> traverse extendEntry entry
+      (_, [])             -> pure $ appendListItem (mkIEThingWith parentLIE [childLIE]) lies
+    pure $ L l it{ideclImportList = Just (hide, L l' lies')}
  where
+  parentOcc = mkTcOcc $ unparen parent
+  parentLIE = mkWrappedName (if isSymOcc parentOcc then WrapType else WrapPlain) (mkRdrUnqual parentOcc)
+  isWildcard = child == wildCardSymbol
+  extendEntry ie
+    | isWildcard, Just ie' <- setWildcard ie = pure ie'
+    | Just ie' <- addIEChild childLIE ie     = pure ie'
+    | otherwise                              = alreadyIncluded
+  alreadyIncluded = TransformT $ lift $ Left $ child <> " already included in " <> parent <> " imports"
+
+  childLIE
+    | isWildcard = fakeWildcard
+    | otherwise  = mkIEName $ mkRdrUnqual $ mkVarOcc $ unparen child
+  -- Stands in for the wildcard of @T(..)@.
+  fakeWildcard =
+    reLocA $ L noSrcSpan $ IEName noExtField $ reLocA $ L noSrcSpan $ mkRdrUnqual $ mkVarOcc wildCardSymbol
+extendImportViaParent _ _ _ = TransformT $ lift $ Left "Unable to extend the import list via parent"
+
+setWildcard :: IE GhcPs -> Maybe (IE GhcPs)
 #if MIN_VERSION_ghc(9,9,0)
-  go _hide _l' _pre ((L _ll' (IEThingAll _ (L _ ie) _)) : _xs)
+setWildcard (IEThingWith ext n _ _ docs) = Just $ IEThingWith (dotdot ext) n (IEWildcard 2) [] docs
 #else
-  go _hide _l' _pre ((L _ll' (IEThingAll _ (L _ ie))) : _xs)
+setWildcard (IEThingWith ext n _ _) = Just $ IEThingWith (dotdot ext) n (IEWildcard 2) []
 #endif
-    | parent == unIEWrappedName ie = TransformT $ lift . Left $ child <> " already included in " <> parent <> " imports"
-#if MIN_VERSION_ghc(9,9,0)
-  go hide l' pre ((L ll' (IEThingAbs _ absIE@(L _ ie) docs)) : xs)
-#else
-  go hide l' pre ((L ll' (IEThingAbs _ absIE@(L _ ie))) : xs)
-#endif
-    -- ThingAbs ie => ThingWith ie child
-    | parent == unIEWrappedName ie = do
-      srcChild <- uniqueSrcSpanT
-      let childRdr = reLocA $ L srcChild $ mkRdrUnqual $ mkVarOcc child
-          childLIE = reLocA $ L srcChild $ IEName
-                                             noExtField
-                                             childRdr
-          x :: LIE GhcPs = L ll' $ IEThingWith
+ where
 #if MIN_VERSION_ghc(9,11,0)
-                                     (Nothing, (EpTok d1, NoEpTok, NoEpTok, EpTok noAnn))
-#elif MIN_VERSION_ghc(9,9,0)
-                                     (Nothing, [AddEpAnn AnnOpenP d1, AddEpAnn AnnCloseP noAnn])
-#elif MIN_VERSION_ghc(9,7,0)
-                                     (Nothing, addAnns mempty [AddEpAnn AnnOpenP d1, AddEpAnn AnnCloseP def] emptyComments)
+  dotdot = fmap (\(open, _, comma, close) -> (open, EpTok d0, comma, close))
+#elif MIN_VERSION_ghc(9,7,0) && !MIN_VERSION_ghc(9,9,0)
+  dotdot = fmap (fmap (++ [AddEpAnn AnnDotdot d0]))
 #else
-                                     (addAnns mempty [AddEpAnn AnnOpenP d1, AddEpAnn AnnCloseP def] emptyComments)
+  dotdot = fmap (++ [AddEpAnn AnnDotdot d0])
 #endif
-                                     absIE NoIEWildcard [childLIE]
-#if MIN_VERSION_ghc(9,9,0)
-                                     docs
-#endif
+setWildcard _ = Nothing
 
-      return $ L l it{ideclImportList = Just (hide, L l' $ reverse pre ++ [x] ++ xs)}
-
-#if MIN_VERSION_ghc(9,9,0)
-  go hide l' pre ((L l'' (IEThingWith l''' twIE@(L _ ie) _ lies' docs)) : xs)
-#else
-  go hide l' pre ((L l'' (IEThingWith l''' twIE@(L _ ie) _ lies')) : xs)
-#endif
-    -- ThingWith ie lies' => ThingWith ie (lies' ++ [child])
-    | parent == unIEWrappedName ie
-    , child == wildCardSymbol = do
-        let it' = it{ideclImportList = Just (hide, lies)}
-            thing = IEThingWith newl twIE (IEWildcard 2) []
-#if MIN_VERSION_ghc(9,9,0)
-                                docs
-#endif
-#if MIN_VERSION_ghc(9,7,0) && !MIN_VERSION_ghc(9,9,0)
-            newl = fmap (\ann -> ann ++ [AddEpAnn AnnDotdot d0]) <$> l'''
-#elif MIN_VERSION_ghc(9,11,0)
-            newl = (\(open, _, comma, close)  -> (open, EpTok d0, comma, close)) <$> l'''
-#else
-            newl = (\ann -> ann ++ [AddEpAnn AnnDotdot d0]) <$> l'''
-#endif
-            lies = L l' $ reverse pre ++ [L l'' thing] ++ xs
-        return $ L l it'
-    | parent == unIEWrappedName ie = do
-        srcChild <- uniqueSrcSpanT
-        let childRdr = reLocA $ L srcChild $ mkRdrUnqual $ mkVarOcc child
-        let alreadyImported =
-              printOutputable (occName (unLoc childRdr))
-                `elem` map (printOutputable @OccName) (listify (const True) lies')
-        when alreadyImported $
-          TransformT $ lift (Left $ child <> " already included in " <> parent <> " imports")
-
-        let childLIE = reLocA $ L srcChild $ IEName
-                                               noExtField
-                                               childRdr
-        let it' = it{ideclImportList = Just (hide, lies)}
-            lies = L l' $ reverse pre ++
-                [L l'' (IEThingWith l''' twIE NoIEWildcard (appendListItem childLIE lies')
-#if MIN_VERSION_ghc(9,9,0)
-                                    docs
-#endif
-                       )] ++ xs
-        return $ L l it'
-  go hide l' pre (x : xs) = go hide l' (x : pre) xs
-  go hide l' pre [] = do
-      -- [] => ThingWith parent [child]
-      l'' <- uniqueSrcSpanT
-      srcParent <- uniqueSrcSpanT
-      srcChild <- uniqueSrcSpanT
-      parentRdr <- liftParseAST df parent
-      let childRdr = reLocA $ L srcChild $ mkRdrUnqual $ mkVarOcc child
-          isParentOperator = hasParen parent
-#if MIN_VERSION_ghc(9,11,0)
-      let parentLIE = reLocA $ L srcParent $ if isParentOperator then IEType (EpTok d0) parentRdr'
-#else
-      let parentLIE = reLocA $ L srcParent $ if isParentOperator then IEType d0 parentRdr'
-#endif
-                                               else IEName
-                                                      noExtField
-                                                      parentRdr'
-          parentRdr' = modifyAnns parentRdr $ \case
-#if MIN_VERSION_ghc(9,11,0)
-              it@NameAnn{nann_adornment = NameParens _ _} -> it{nann_adornment=NameParens (EpTok d1) (EpTok d0)}
-#else
-              it@NameAnn{nann_adornment = NameParens} -> it{nann_open = d1, nann_close = d0}
-#endif
-              other -> other
-          childLIE = reLocA $ L srcChild $ IEName
-                                             noExtField
-                                             childRdr
-#if MIN_VERSION_ghc(9,11,0)
-          listAnn = (Nothing, (EpTok d1, NoEpTok, NoEpTok, EpTok d0))
-#elif MIN_VERSION_ghc(9,9,0)
-          listAnn = (Nothing, [AddEpAnn AnnOpenP d1, AddEpAnn AnnCloseP d0])
-#elif MIN_VERSION_ghc(9,7,0)
-          listAnn = (Nothing, epAnn srcParent [AddEpAnn AnnOpenP d1, AddEpAnn AnnCloseP d0])
-#else
-          listAnn = epAnn srcParent [AddEpAnn AnnOpenP d1, AddEpAnn AnnCloseP d0]
-#endif
-          x :: LIE GhcPs = reLocA $ L l'' $ IEThingWith listAnn parentLIE NoIEWildcard [childLIE]
-#if MIN_VERSION_ghc(9,9,0)
-                                                        Nothing -- TODO preserve docs?
-#endif
-
-          lies' = appendListItem x (reverse pre)
-      return $ L l it{ideclImportList = Just (hide, L l' lies')}
-extendImportViaParent _ _ _ _ = TransformT $ lift $ Left "Unable to extend the import list via parent"
-
-unIEWrappedName :: IEWrappedName GhcPs -> String
-unIEWrappedName (occName -> occ) = T.unpack $ printOutputable $ parenSymOcc occ (ppr occ)
-
-hasParen :: String -> Bool
-hasParen ('(' : _) = True
-hasParen _         = False
-
+-- | Operators arrive parenthesized, as in @(<>)@.
+unparen :: String -> String
+unparen s = fromMaybe s $ stripPrefix "(" s >>= stripSuffix ")"
 
 ------------------------------------------------------------------------------
 
@@ -477,7 +382,7 @@ extendHiding symbol (L l idecls) df = do
   rdr <- liftParseAST df symbol
   rdr <- pure $ modifyAnns rdr $ addParens (isOperator $ unLoc rdr)
   let lie = reLocA $ L src $ IEName noExtField rdr
-      x = ieVar lie
+      x = mkIEVar lie
   return $ L l idecls{ideclImportList = Just (EverythingBut, L l' $ prependListItem x lies)}
  where
   isOperator = not . all isAlphaNum . occNameString . rdrNameOcc
@@ -488,45 +393,12 @@ deleteFromImport ::
   XRec GhcPs [LIE GhcPs] ->
   DynFlags ->
   TransformT (Either String) (LImportDecl GhcPs)
-deleteFromImport (T.pack -> symbol) (L l idecl) (L lieLoc lies) _ = do
-  let edited = L lieLoc deletedLies
-      lidecl' =
-        L l $
-          idecl
-            { ideclImportList = Just (Exactly, edited) }
-  pure lidecl'
+deleteFromImport symbol (L l idecl) (L lieLoc lies) _ =
+  pure $ L l idecl{ideclImportList = Just (Exactly, L lieLoc (mapMaybeListItems killLie lies))}
  where
-  deletedLies = mapMaybeListItems killLie lies
+  symbolFS = mkFastString symbol
   killLie :: LIE GhcPs -> Maybe (LIE GhcPs)
-#if MIN_VERSION_ghc(9,9,0)
-  killLie v@(L _ (IEVar _ (L _ (unqualIEWrapName -> nam)) _))
-#else
-  killLie v@(L _ (IEVar _ (L _ (unqualIEWrapName -> nam))))
-#endif
-    | nam == symbol = Nothing
-    | otherwise = Just v
-#if MIN_VERSION_ghc(9,9,0)
-  killLie v@(L _ (IEThingAbs _ (L _ (unqualIEWrapName -> nam)) _))
-#else
-  killLie v@(L _ (IEThingAbs _ (L _ (unqualIEWrapName -> nam))))
-#endif
-    | nam == symbol = Nothing
-    | otherwise = Just v
-#if MIN_VERSION_ghc(9,9,0)
-  killLie (L lieL (IEThingWith xt ty@(L _ (unqualIEWrapName -> nam)) wild cons docs))
-#else
-  killLie (L lieL (IEThingWith xt ty@(L _ (unqualIEWrapName -> nam)) wild cons))
-#endif
-    | nam == symbol = Nothing
-    | otherwise =
-      Just $
-        L lieL $
-          IEThingWith
-            xt
-            ty
-            wild
-            (filterListItems ((/= symbol) . unqualIEWrapName . unLoc) cons)
-#if MIN_VERSION_ghc(9,9,0)
-            docs
-#endif
-  killLie v = Just v
+  killLie lie = case unLoc lie of
+    IEThingAll{} -> Just lie
+    ie | ieHeadIs symbolFS ie -> Nothing
+       | otherwise -> Just $ removeIEChild symbolFS <$> lie

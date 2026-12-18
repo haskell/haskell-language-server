@@ -3,6 +3,8 @@
 module Ide.Plugin.Export.ExactPrint
   ( LExportList
   , renderExport
+  , parseIE
+  , rdrNameFS
   , appendIE
   , removeMatchingIE
   , addCtorUnderParent
@@ -12,15 +14,17 @@ module Ide.Plugin.Export.ExactPrint
   ) where
 
 import           Control.Monad                           (guard)
+import           Data.List                               (find)
+import           Data.Maybe                              (fromMaybe)
 import           Data.Text                               (Text)
 import qualified Data.Text                               as T
-import           Data.Traversable                        (mapAccumM)
 import           Development.IDE.GHC.Compat
-import           Development.IDE.GHC.ExactPrint.IE       (appendIEChild,
-                                                          ieThingWith,
-                                                          lieWrappedNameFS,
-                                                          parentNameIs, parseIE,
-                                                          rdrNameFS)
+import           Development.IDE.GHC.Compat.Util         (FastString)
+import           Development.IDE.GHC.ExactPrint.IE       (addIEChild,
+                                                          ieListsChild,
+                                                          ieParentIs, mkIEName,
+                                                          mkIEThingWith,
+                                                          removeIEChild)
 import           Development.IDE.GHC.ExactPrint.ListItem (appendListItem,
                                                           filterListItems)
 import           Development.IDE.GHC.Orphans             ()
@@ -32,7 +36,9 @@ import           GHC                                     (LocatedL)
 #endif
 import           Ide.Plugin.Export.Cursor                (ExportFlavor (..))
 import           Language.Haskell.GHC.ExactPrint         (exactPrint,
+                                                          makeDeltaAst,
                                                           setEntryDP)
+import           Language.Haskell.GHC.ExactPrint.Parsers (parseWith)
 
 -- | Located @[LIE GhcPs]@, the shape of an export list. Aliases either
 -- 'LocatedL' (pre-9.12) or 'LocatedLI'.
@@ -54,6 +60,16 @@ renderExport flavor rdr = case flavor of
       | isSymOcc (rdrNameOcc rdr) = "type "
       | otherwise                 = ""
 
+-- | Parse an export item using a fake module header.
+parseIE :: DynFlags -> Text -> Maybe (LIE GhcPs)
+parseIE dflags item =
+  case parseWith dflags "" parseModule (T.unpack ("module M (" <> item <> ") where")) of
+    Right ps | Just (L _ [ie]) <- hsmodExports (unLoc (makeDeltaAst ps)) -> Just ie
+    _ -> Nothing
+
+rdrNameFS :: RdrName -> FastString
+rdrNameFS = occNameFS . rdrNameOcc
+
 renderTypeWith :: RdrName -> [RdrName] -> Text
 renderTypeWith parent ctors =
   T.pack (printRdrName parent) <> " (" <> T.intercalate ", " (T.pack . printRdrName <$> ctors) <> ")"
@@ -68,54 +84,40 @@ removeMatchingIE p (L l items) = do
 
 -- | 'Nothing' iff @ctor@ is already exported (via @T(..)@ or @T(...,ctor,...)@).
 addCtorUnderParent ::
-  DynFlags ->
   -- | parent
   RdrName ->
   -- | ctor
   RdrName ->
   LExportList ->
   Maybe LExportList
-addCtorUnderParent dflags parent ctor lst@(L l items) = do
-  newThing <- parseIE dflags (renderTypeWith parent [ctor])
-  (_, [newChild], _) <- ieThingWith (unLoc newThing)
+addCtorUnderParent parent ctor lst@(L l items) =
   case ctorExportEdit parent ctor items of
     AlreadyExported -> Nothing
-    AppendParent    -> Just (appendIE newThing lst)
-    UpgradeBare     -> Just (L l (map (transformParent (const (unLoc newThing))) items))
-    AddChild        -> Just (L l (map (transformParent (appendIEChild newChild)) items))
+    AppendParent    -> Just (appendIE (mkIEThingWith (mkIEName parent) [child]) lst)
+    AddChild        -> Just (L l (map (fmap addChild) items))
   where
-    transformParent f (L itemLoc ie)
-      | parentNameIs (rdrNameFS parent) ie = L itemLoc (f ie)
-      | otherwise = L itemLoc ie
+    child = mkIEName ctor
+    addChild ie
+      | ieParentIs (rdrNameFS parent) ie = fromMaybe ie (addIEChild child ie)
+      | otherwise = ie
 
 -- | Remove @ctor@ from the export entries listing it under @parent@, or
--- 'Nothing' if none does. Removing the last child downgrades @T(ctor)@ to @T@.
+-- 'Nothing' if none does. Removing the last child turns @T(ctor)@ into @T@.
 removeCtorUnderParent ::
-  DynFlags ->
   -- | parent
   RdrName ->
   -- | ctor
   RdrName ->
   LExportList ->
   Maybe LExportList
-removeCtorUnderParent dflags parent ctor (L l items) = do
-  (edited, items') <- mapAccumM dropCtor False items
-  guard edited
-  Just (L l items')
+removeCtorUnderParent parent ctor (L l items) = do
+  guard (any (listsCtor . unLoc) items)
+  Just (L l (map (fmap dropCtor) items))
   where
-    parentFS = rdrNameFS parent
-    isCtor = (== rdrNameFS ctor) . lieWrappedNameFS
-
-    dropCtor changed item@(L itemLoc ie)
-      | parentNameIs parentFS ie
-      , Just (thing, children, setChildren) <- ieThingWith ie
-      , any isCtor children
-      , let kept = filterListItems (not . isCtor) children
-      = (,) True . L itemLoc <$>
-          if null kept
-            then unLoc <$> parseIE dflags (T.strip (T.pack (exactPrint thing)))
-            else Just (setChildren kept)
-      | otherwise = Just (changed, item)
+    listsCtor ie = ieParentIs (rdrNameFS parent) ie && ieListsChild (rdrNameFS ctor) ie
+    dropCtor ie
+      | listsCtor ie = removeIEChild (rdrNameFS ctor) ie
+      | otherwise = ie
 
 printExportList :: LExportList -> Text
 printExportList l = T.pack (exactPrint (setEntryDP l (SameLine 0)))
@@ -133,20 +135,13 @@ freshCtorEntry parent ctor items = case ctorExportEdit parent ctor items of
 data CtorEdit
   = AlreadyExported
   | AppendParent
-  | UpgradeBare
   | AddChild
 
 ctorExportEdit :: RdrName -> RdrName -> [LIE GhcPs] -> CtorEdit
-ctorExportEdit parent ctor = go
-  where
-    parentFS = rdrNameFS parent
-    ctorFS = rdrNameFS ctor
-    go [] = AppendParent
-    go (L _ ie : rest)
-      | parentNameIs parentFS ie = case ie of
-          IEThingAll {} -> AlreadyExported
-          IEThingAbs {} -> UpgradeBare
-          _ | Just (_, cs, _) <- ieThingWith ie ->
-                if any ((== ctorFS) . lieWrappedNameFS) cs then AlreadyExported else AddChild
-            | otherwise -> go rest
-      | otherwise = go rest
+ctorExportEdit parent ctor items =
+  case find (ieParentIs (rdrNameFS parent)) (map unLoc items) of
+    Nothing           -> AppendParent
+    Just IEThingAll{} -> AlreadyExported
+    Just ie
+      | ieListsChild (rdrNameFS ctor) ie -> AlreadyExported
+      | otherwise                        -> AddChild

@@ -22,8 +22,7 @@ import           Development.IDE
 import           Development.IDE.Core.PluginUtils   (useE)
 import           Development.IDE.GHC.Compat
 import           Development.IDE.GHC.ExactPrint.CPP (isCppModule, spanHasCpp)
-import           Development.IDE.GHC.ExactPrint.IE  (parentNameIs, parseIE,
-                                                     rdrNameFS)
+import           Development.IDE.GHC.ExactPrint.IE  (ieHeadIs)
 import           Ide.Plugin.Error                   (PluginError)
 import           Ide.Plugin.Export.Cursor           (ExportFlavor,
                                                      exportableEntities,
@@ -96,18 +95,18 @@ addConstructorExport :: Source -> RdrName -> RdrName -> Maybe [TextEdit]
 addConstructorExport src parent ctor
   | ctor `isExported` src.parsed = Nothing
   | otherwise =
-      withExportList src (addCtorUnderParent src.dflags parent ctor)
+      withExportList src (addCtorUnderParent parent ctor)
         (Just (freshCtorEntry parent ctor . unLoc))
 
 removeExport :: Source -> RdrName -> Maybe [TextEdit]
 removeExport src name =
   -- No splice, so no unexporting when the export list holds a directive. It
   -- gets edge-casey trying to do this safely.
-  withExportList src (removeMatchingIE (parentNameIs (rdrNameFS name))) Nothing
+  withExportList src (removeMatchingIE (ieHeadIs (rdrNameFS name))) Nothing
 
 removeConstructorExport :: Source -> RdrName -> RdrName -> Maybe [TextEdit]
 removeConstructorExport src parent ctor =
-  withExportList src (removeCtorUnderParent src.dflags parent ctor) Nothing
+  withExportList src (removeCtorUnderParent parent ctor) Nothing
     -- Fall back to a standalone entry for the constructor. A bare uppercase
     -- entry denotes the type, so skip a constructor named like its type.
     <|> if rdrNameFS ctor == rdrNameFS parent then Nothing else removeExport src ctor

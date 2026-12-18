@@ -522,11 +522,31 @@ main = defaultTestRunner $ testGroup "Export"
                   bar = 2
                   data T = A
                 |]
-            , editCase "middle entry goes with its comment" "Unexport `bar`"
+            , editCase "first entry leaves the heading below it" "Unexport `foo`"
+                [__i|
+                  module M
+                    ( foo -- the foo
+                    -- * Types
+                    , T
+                    ) where
+                  foo = 1
+                  ^
+                  data T = A
+                |]
+                [__i|
+                  module M
+                    ( -- * Types
+                      T
+                    ) where
+                  foo = 1
+                  data T = A
+                |]
+            , editCase "middle entry goes with its comment, not the heading below it" "Unexport `bar`"
                 [__i|
                   module M
                     ( foo -- the foo
                     , bar -- the bar
+                    -- * Types
                     , T
                     ) where
                   foo = 1
@@ -537,6 +557,7 @@ main = defaultTestRunner $ testGroup "Export"
                 [__i|
                   module M
                     ( foo -- the foo
+                    -- * Types
                     , T
                     ) where
                   foo = 1
