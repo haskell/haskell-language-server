@@ -528,7 +528,7 @@ deleteFromImport (T.pack -> symbol) (L l idecl) (L lieLoc lies) _ = do
             xt
             ty
             wild
-            (filter ((/= symbol) . unqualIEWrapName . unLoc) cons)
+            (filterListItems ((/= symbol) . unqualIEWrapName . unLoc) cons)
 #if MIN_VERSION_ghc(9,9,0)
             docs
 #endif
