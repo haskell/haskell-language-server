@@ -664,6 +664,7 @@ library hls-rename-plugin
     , hashable
     , hiedb                 ^>= 0.8.0.0
     , hls-plugin-api        == 2.15.0.0
+    , haskell-language-server:hls-exactprint-utils
     , haskell-language-server:hls-refactor-plugin
     , lens
     , lsp-types
