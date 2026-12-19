@@ -15,18 +15,21 @@ module Development.IDE.Types.Exports
     createExportsMapMg,
     buildModuleExportMapFrom,
     createExportsMapHieDb,
+    exportsMapFromIdents,
     size,
     exportsMapSize,
+    updateExportsMap,
     updateExportsMapMg
     ) where
 
 import           Control.DeepSeq             (NFData (..), force, ($!!))
 import           Control.Monad
+import           Data.Bifunctor              (first)
 import           Data.Char                   (isUpper)
 import           Data.Hashable               (Hashable)
 import           Data.HashSet                (HashSet)
 import qualified Data.HashSet                as Set
-import           Data.List                   (isSuffixOf)
+import           Data.List                   (foldl', isSuffixOf)
 import           Data.Text                   (Text, uncons)
 import           Data.Text.Encoding          (decodeUtf8, encodeUtf8)
 import           Development.IDE.GHC.Compat
@@ -56,13 +59,20 @@ instance Show ExportsMap where
 -- | `updateExportsMap old new` results in an export map containing
 -- the union of old and new, but with all the module entries new overriding
 -- those in old.
+--
+-- Only the identifiers that old has for the modules in new are dropped: an
+-- identifier with the same name exported by another module is kept.
 updateExportsMap :: ExportsMap -> ExportsMap -> ExportsMap
 updateExportsMap old new = ExportsMap
-  { getExportsMap = delListFromOccEnv (getExportsMap old) old_occs `plusOccEnv` getExportsMap new -- plusOccEnv is right biased
+  { getExportsMap = plusOccEnv_C (<>) (foldl' dropUpdated (getExportsMap old) old_occs) (getExportsMap new)
   , getModuleExportsMap = getModuleExportsMap old `plusUFM` getModuleExportsMap new -- plusUFM is right biased
   }
   where old_occs = concat [map name $ Set.toList (lookupWithDefaultUFM_Directly (getModuleExportsMap old) mempty m_uniq)
                           | m_uniq <- nonDetKeysUFM (getModuleExportsMap new)]
+        isUpdated ident = identModuleName ident `elemUFM` getModuleExportsMap new
+        dropUpdated = alterOccEnv (>>= keepOthers)
+        keepOthers idents = let kept = Set.filter (not . isUpdated) idents
+                            in if Set.null kept then Nothing else Just kept
 
 size :: ExportsMap -> Int
 size = sum . map Set.size . nonDetOccEnvElts . getExportsMap
@@ -150,25 +160,26 @@ mkIdentInfos mod (AvailTC _ nn flds)
         | n <- nn ++ map flSelector flds
       ]
 
-createExportsMap :: [ModIface] -> ExportsMap
-createExportsMap modIface = do
-  let exportList = concatMap doOne modIface
-  let exportsMap = mkOccEnv_C (<>) $ map (\(a,_,c) -> (a, c)) exportList
-  force $ ExportsMap exportsMap $ buildModuleExportMap $ map (\(_,b,c) -> (b, c)) exportList -- UFM is lazy, so need to seq
+-- | Build both indexes of an 'ExportsMap' from the exported identifiers.
+exportsMapFromIdents :: [IdentInfo] -> ExportsMap
+exportsMapFromIdents idents = ExportsMap
+  { getExportsMap = mkOccEnv_C (<>) (map (first name) singletons)
+  , getModuleExportsMap = listToUFM_C (<>) (map (first identModuleName) singletons)
+  }
   where
-    doOne modIFace = do
-      let getModDetails = unpackAvail $ moduleName $ mi_module modIFace
-      concatMap getModDetails (mi_exports modIFace)
+    singletons = [(x, Set.singleton x) | x <- idents]
+
+createExportsMap :: [ModIface] -> ExportsMap
+createExportsMap modIfaces =
+  -- UFM is lazy, so need to seq
+  force $ exportsMapFromIdents $
+    concat [unpackAvails (moduleName $ mi_module mi) (mi_exports mi) | mi <- modIfaces]
 
 createExportsMapMg :: [ModGuts] -> ExportsMap
-createExportsMapMg modGuts = do
-  let exportList = concatMap doOne modGuts
-  let exportsMap = mkOccEnv_C (<>) $ map (\(a,_,c) -> (a, c)) exportList
-  force $ ExportsMap exportsMap $ buildModuleExportMap $ map (\(_,b,c) -> (b, c)) exportList -- UFM is lazy, so need to seq
-  where
-    doOne mi = do
-      let getModuleName = moduleName $ mg_module mi
-      concatMap (unpackAvail getModuleName) (mg_exports mi)
+createExportsMapMg modGuts =
+  -- UFM is lazy, so need to seq
+  force $ exportsMapFromIdents $
+    concat [unpackAvails (moduleName $ mg_module mi) (mg_exports mi) | mi <- modGuts]
 
 updateExportsMapMg :: [ModGuts] -> ExportsMap -> ExportsMap
 updateExportsMapMg modGuts old = updateExportsMap old new
@@ -186,30 +197,14 @@ createExportsMapHieDb withHieDb = do
     idents' <- forM (filter (nonInternalModules . modInfoName . hieModInfo) mods) $ \m -> do
         let mn = modInfoName $ hieModInfo m
         fmap (unwrap mn) <$> withHieDb (\hieDb -> getExportsForModule hieDb mn)
-    let idents = concat idents'
-    let exportsMap = mkOccEnv_C (<>) (keyWith name idents)
-    return $!! ExportsMap exportsMap $ buildModuleExportMap (keyWith identModuleName idents) -- UFM is lazy so need to seq
+    return $!! exportsMapFromIdents (concat idents') -- UFM is lazy so need to seq
   where
     unwrap m ExportRow{..} = IdentInfo exportName exportParent m
-    keyWith f xs = [(f x, Set.singleton x) | x <- xs]
 
-unpackAvail :: ModuleName -> IfaceExport -> [(OccName, ModuleName, HashSet IdentInfo)]
-unpackAvail mn
-  | nonInternalModules mn = map f . mkIdentInfos mn
+unpackAvails :: ModuleName -> [IfaceExport] -> [IdentInfo]
+unpackAvails mn
+  | nonInternalModules mn = concatMap (mkIdentInfos mn)
   | otherwise = const []
-  where
-    f identInfo@IdentInfo {..} = (name, mn, Set.singleton identInfo)
-
-
-identInfoToKeyVal :: IdentInfo -> (ModuleName, IdentInfo)
-identInfoToKeyVal identInfo =
-  (identModuleName identInfo, identInfo)
-
-buildModuleExportMap:: [(ModuleName, HashSet IdentInfo)] -> ModuleNameEnv (HashSet IdentInfo)
-buildModuleExportMap exportsMap = do
-  let lst = concatMap (Set.toList . snd) exportsMap
-  let lstThree = map identInfoToKeyVal lst
-  sortAndGroup lstThree
 
 buildModuleExportMapFrom:: [ModIface] -> ModuleNameEnv (HashSet IdentInfo)
 buildModuleExportMapFrom modIfaces = do
@@ -221,6 +216,3 @@ extractModuleExports modIFace = do
   let modName = moduleName $ mi_module modIFace
   let functionSet = Set.fromList $ concatMap (mkIdentInfos modName) $ mi_exports modIFace
   (modName, functionSet)
-
-sortAndGroup :: [(ModuleName, IdentInfo)] -> ModuleNameEnv (HashSet IdentInfo)
-sortAndGroup assocs = listToUFM_C (<>) [(k, Set.singleton v) | (k, v) <- assocs]
