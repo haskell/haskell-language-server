@@ -744,8 +744,12 @@ makeSimpleDetails hsc_env =
               (hsc_logger hsc_env)
 
 mkIfaceTc :: HscEnv -> GHC.SafeHaskellMode -> ModDetails -> ModSummary -> Maybe CoreProgram -> TcGblEnv -> IO ModIface
-mkIfaceTc hscEnv shm md _ms _mcp =
-  GHC.mkIfaceTc hscEnv shm md _ms _mcp -- mcp::Maybe CoreProgram is only used in GHC >= 9.6
+mkIfaceTc hscEnv shm md ms mcp =
+#if MIN_VERSION_ghc(9, 14, 2)
+  GHC.mkIfaceTc hscEnv shm md ms mcp Nothing
+#else
+  GHC.mkIfaceTc hscEnv shm md ms mcp
+#endif
 
 mkBootModDetailsTc :: HscEnv -> TcGblEnv -> IO ModDetails
 mkBootModDetailsTc session = GHC.mkBootModDetailsTc

@@ -34,7 +34,10 @@ import           Development.IDE.Types.Location
 import           GHC.Fingerprint
 import           GHC.Generics
 import           GHC.Types.PkgQual
-import           GHC.Unit
+
+#if MIN_VERSION_ghc(9,14,1)
+import qualified GHC.Types.Unique.Set              as UniqSet
+#endif
 
 
 #if MIN_VERSION_ghc(9,11,0)
@@ -129,8 +132,23 @@ data UnitVisibility = UnitVisibility
   { uvReexports :: Map ModuleName ModuleName
     -- ^ The name we import it under, and the name it has in the unit it is
     -- reexported from
-  , uvHidden    :: S.Set ModuleName
+  , uvHidden    :: HiddenModuleNames
   }
+
+type HiddenModuleNames =
+#if MIN_VERSION_ghc(9,14,2)
+  UniqSet.UniqSet ModuleName
+#else
+  S.Set ModuleName
+#endif
+
+isModuleNameHidden :: ModuleName -> HiddenModuleNames -> Bool
+isModuleNameHidden =
+#if MIN_VERSION_ghc(9,14,2)
+  UniqSet.elementOfUniqSet
+#else
+  S.member
+#endif
 
 -- | What a home unit exposes, from its flags.
 mkUnitVisibility :: (UnitId, DynFlags) -> (UnitId, UnitVisibility)
@@ -167,7 +185,7 @@ locateModuleFile ModuleToFilenames{moduleMap} modName = go
       , Just realName <- Map.lookup modName (uvReexports vis)
       = LocateFoundReexport uid realName
       | Just vis <- mbVisibility
-      , modName `S.member` uvHidden vis
+      , modName `isModuleNameHidden` uvHidden vis
       = go units
       | Just file <- lookup uid providers
       = LocateFoundFile uid file
@@ -229,13 +247,17 @@ locateModule moduleMaps env unit_visibility modName mbPkgName isSource = do
     -- several provide the module.
     -- The current unit's own reexports and hidden modules do not apply to it,
     -- which also stops the reexport search from looping.
+
+    -- TODO: here we convert a set into a list and then do n lookup (in
+    -- log(k), hence nlog(k).). However we may be able to do something smarter with
+    -- "restrictKeys" which runs in nlog(n/k + 1).
     searchUnits = (homeUnitId_ dflags, Nothing) :
       [ (uid, Map.lookup uid unit_visibility) | uid <- hpt_deps ]
 
     ue = hsc_unit_env env
     units = homeUnitEnv_units $ ue_findHomeUnitEnv (homeUnitId_ dflags) ue
     hpt_deps :: [UnitId]
-    hpt_deps = homeUnitDepends units
+    hpt_deps = homeUnitDependencies units
 
     toModLocation uid file = liftIO $ do
         loc <- mkHomeModLocation dflags (unLoc modName) (fromNormalizedFilePath file)
@@ -265,7 +287,12 @@ notFoundErr env modName reason =
         LookupMultiple rs -> FoundMultiple rs
         LookupHidden pkg_hiddens mod_hiddens ->
           notFound
-             { fr_pkgs_hidden = map (moduleUnit . fst) pkg_hiddens
+             { fr_pkgs_hidden =
+#if MIN_VERSION_ghc(9,14,2)
+                    pkg_hiddens
+#else
+                    map (moduleUnit . fst) pkg_hiddens
+#endif
              , fr_mods_hidden = map (moduleUnit . fst) mod_hiddens
              }
         LookupUnusable unusable ->
