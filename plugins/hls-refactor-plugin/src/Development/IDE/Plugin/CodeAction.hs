@@ -87,6 +87,7 @@ import qualified GHC.LanguageExtensions                            as Lang
 
 import           Development.IDE.GHC.Compat.ExactPrint
 import           GHC.Tc.Errors.Types                               (ShadowedNameProvenance (..))
+import           GHC.Utils.Outputable                              (pprInfixOcc)
 import           Ide.Logger                                        hiding
                                                                    (group)
 import           Ide.PluginUtils                                   (extendToFullLines,
@@ -1373,11 +1374,49 @@ removeRedundantConstraints df (makeDeltaAst -> L _ HsModule {hsmodDecls}) Diagno
   , Just (TypeSig _ _ HsWC{hswc_body = (unLoc -> HsSig {sig_body = sig})})
     <- fmap(traceAst "redundantConstraint") $ findSigOfDeclRanged _range hsmodDecls
   , Just redundantConstraintList <- findRedundantConstraints _message
+  , any (toRemove df redundantConstraintList) (contextOf sig)
   , rewrite <- removeConstraint (toRemove df redundantConstraintList) sig
       = [(actionTitle redundantConstraintList typeSignatureName, rewrite)]
   | otherwise = []
     where
-      toRemove df list a = T.pack (showSDoc df (ppr a)) `elem` list
+      toRemove df list a = any (`elem` list) (render df a : infixForm df a)
+
+      render :: Outputable x => DynFlags -> x -> T.Text
+      render df = T.pack . showSDoc df . ppr
+
+      -- The constraints 'removeConstraint' looks at, so the action is only
+      -- offered when it removes something.
+      contextOf :: LHsType GhcPs -> [LHsType GhcPs]
+      contextOf (L _ HsQualTy{hst_ctxt = L _ ctxt}) = ctxt
+      contextOf (L _ (HsParTy _ ty))                = contextOf ty
+      contextOf (L _ HsForAllTy{hst_body})          = contextOf hst_body
+      contextOf _                                   = []
+
+      -- GHC reports a class operator applied in prefix form to two arguments,
+      -- such as `(**) a b`, in infix form, `a ** b`. Other forms are only
+      -- matched as printed.
+      infixForm :: DynFlags -> LHsType GhcPs -> [T.Text]
+      infixForm df ty
+        | L _ (HsAppTy _ opL r) <- unParen ty
+        , L _ (HsAppTy _ opTy l) <- unParen opL
+        , L _ (HsTyVar _ _ (L _ op)) <- unParen opTy
+        , isSymOcc (rdrNameOcc op)
+        = [T.unwords [operand df l, T.pack (showSDoc df (pprInfixOcc op)), operand df r]]
+        | otherwise = []
+
+      -- GHC prints an operand without the parentheses of the source when it
+      -- needs none next to an operator, as in `Maybe a ** b`. Operands with a
+      -- tuple never match, because the warning is split on commas.
+      operand :: DynFlags -> LHsType GhcPs -> T.Text
+      operand df ty = case unParen ty of
+        inner@(L _ HsTyVar{})   -> render df inner
+        inner@(L _ HsAppTy{})   -> render df inner
+        inner@(L _ HsListTy{})  -> render df inner
+        _                       -> render df ty
+
+      unParen :: LHsType GhcPs -> LHsType GhcPs
+      unParen (L _ (HsParTy _ ty)) = unParen ty
+      unParen ty                   = ty
 
       parseConstraints :: T.Text -> [T.Text]
       parseConstraints t = t
