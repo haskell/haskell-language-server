@@ -16,6 +16,7 @@ import           Ide.Logger                    (Recorder, WithPriority)
 import           Ide.Plugin.Eval.Config
 import qualified Ide.Plugin.Eval.Handlers      as Handlers
 import           Ide.Plugin.Eval.Rules         (rules)
+import qualified Ide.Plugin.Eval.Run           as Run
 import qualified Ide.Plugin.Eval.Types         as Eval
 import           Ide.Types                     (ConfigDescriptor (..),
                                                 PluginDescriptor (..), PluginId,
@@ -31,9 +32,15 @@ descriptor recorder plId =
         { pluginHandlers = mconcat
             [ mkPluginHandler SMethod_TextDocumentCodeAction (Handlers.codeAction recorder)
             , mkPluginHandler SMethod_TextDocumentCodeLens (Handlers.codeLens recorder)
+            , mkPluginHandler SMethod_TextDocumentCodeLens (Run.runnerCodeLens recorder)
             ]
-        , pluginCommands = [Handlers.evalCommand recorder plId]
-        , pluginRules = rules recorder
+        , pluginCommands =
+            [ Handlers.evalCommand recorder plId
+            , Run.runnerCommand recorder plId
+            ]
+        , pluginRules =
+            rules recorder
+            <> Run.runnerRules recorder plId
         , pluginConfigDescriptor = defaultConfigDescriptor
                                    { configCustomConfig = mkCustomConfig properties
                                    }

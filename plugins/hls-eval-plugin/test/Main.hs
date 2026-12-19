@@ -1,3 +1,4 @@
+{-# LANGUAGE GADTs             #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RecordWildCards   #-}
 {-# LANGUAGE ViewPatterns      #-}
@@ -5,6 +6,7 @@ module Main
   ( main
   ) where
 
+import           Control.Arrow              ((&&&))
 import           Control.Lens               (_Just, folded, preview, view, (^.),
                                              (^..), (^?))
 import           Control.Monad              (join)
@@ -22,6 +24,7 @@ import qualified Ide.Plugin.Eval            as Eval
 import           Ide.Plugin.Eval.Types      (EvalParams (..), Section (..),
                                              evalExprOutput)
 import           Language.LSP.Protocol.Lens (command, range, title)
+import qualified Language.LSP.Protocol.Lens as L
 import           System.FilePath            ((<.>), (</>))
 import           Test.Hls
 import qualified Test.Hls.FileSystem        as FS
@@ -215,6 +218,32 @@ tests =
         let ifaceKeys = filter (\k -> any (`T.isPrefixOf` k) ["GetModIface", "GetModArtefacts"]) keys
         liftIO $ ifaceKeys @?= []
     , goldenWithEval "Works with OPTIONS_GHC -O1" "TGHCOptionO1" "hs"
+  , testGroup "run lenses"
+    [ testCase "A top level IO () gets a Run lens, other values do not" $
+        runSessionWithServerInTmpDir def evalPlugin (mkFs $ FS.directProject "TRun.hs") $ do
+          doc <- openDoc "TRun.hs" "haskell"
+          lenses <- getCodeLenses doc
+          liftIO $ lensTitles lenses @?= ["Run..."]
+    , testCase "The Run lens can be turned off" $
+        runSessionWithServerInTmpDir (changeConfig ["runIo" .= False]) evalPlugin (mkFs $ FS.directProject "TRun.hs") $ do
+          doc <- openDoc "TRun.hs" "haskell"
+          lenses <- getCodeLenses doc
+          liftIO $ lensTitles lenses @?= []
+    , testCase "Clicking Run runs the value" $
+        runSeeingMessages def (mkFs $ FS.directProject "TRun.hs") $ do
+          doc <- openDoc "TRun.hs" "haskell"
+          lenses <- getCodeLenses doc
+          executeLensTitled "Run..." lenses
+          waitForLogMessage "ran main"
+    , testCase "A runners file adds lenses to the values its functions accept" $
+        runSeeingMessages (changeConfig ["runnerFiles" .= ["TRunners.hs" :: T.Text]])
+          (mkFs $ FS.directProject "TRun.hs" <> [FS.copy "TRunners.hs"]) $ do
+          doc <- openDoc "TRun.hs" "haskell"
+          lenses <- getCodeLenses doc
+          liftIO $ lensTitles lenses @?= ["Run...", "Run: TRunners.say"]
+          executeLensTitled "Run: TRunners.say" lenses
+          waitForLogMessage "said hello"
+    ]
   ]
   where
     knownBrokenInWindowsBeforeGHC912 msg =
@@ -264,13 +293,19 @@ executeCodeActionsBackwards doc = do
 
 -- Execute commands backwards, nubbing elements to avoid
 -- evaluating the same section with multiple tests
--- more than twice
+-- more than twice.
+-- Filtering out values without a sectionId excludes "Run..." lenses
 executeCmdsBackwards :: [Command] -> Session ()
-executeCmdsBackwards = mapM_ executeCmd . nubOrdOn actSectionId . reverse
+executeCmdsBackwards =
+    mapM_ (executeCmd . snd)
+      . nubOrdOn fst
+      . filter (Maybe.isJust . fst)
+      . fmap (actSectionId &&& id)
+      . reverse
 
-actSectionId :: Command -> Int
-actSectionId Command{_arguments = Just [fromJSON -> Success EvalParams{..}]} = evalId
-actSectionId _ = error "Invalid CodeLens"
+actSectionId :: Command -> Maybe Int
+actSectionId Command{_arguments = Just [fromJSON -> Success EvalParams{..}]} = Just evalId
+actSectionId _ = Nothing
 
 -- Execute command and wait for result
 executeCmd :: Command -> Session ()
@@ -279,6 +314,33 @@ executeCmd cmd = do
   _ <- skipManyTill anyMessage (message SMethod_WorkspaceApplyEdit)
   -- liftIO $ print _resp
   pure ()
+
+runSeeingMessages :: Config -> FS.VirtualFileTree -> Session a -> IO a
+runSeeingMessages config tree act =
+  runSessionWithTestConfig def
+    { testLspConfig = config
+    , testPluginDescriptor = evalPlugin
+    , testDirLocation = Right tree
+    , testConfigSession = def { ignoreLogNotifications = False }
+    } (const act)
+
+lensTitles :: [CodeLens] -> [T.Text]
+lensTitles lenses = lenses ^.. folded . command . _Just . title
+
+executeLensTitled :: T.Text -> [CodeLens] -> Session ()
+executeLensTitled wanted lenses =
+  case [c | c <- lenses ^.. folded . command . _Just, c ^. title == wanted] of
+    [cmd]   -> executeCommand cmd
+    matches -> liftIO $ assertFailure $
+      "Expected a single lens titled " <> show wanted <> ", got " <> show (length matches)
+
+waitForLogMessage :: T.Text -> Session ()
+waitForLogMessage expected = skipManyTill anyMessage (satisfyMaybe isExpected)
+  where
+    isExpected :: FromServerMessage -> Maybe ()
+    isExpected (FromServerMess SMethod_WindowLogMessage notification)
+      | notification ^. L.params . L.message == expected = Just ()
+    isExpected _ = Nothing
 
 evalLenses :: FilePath -> IO [CodeLens]
 evalLenses path = runSessionWithServerInTmpDir def evalPlugin (mkFs cabalProjectFS) $ do
