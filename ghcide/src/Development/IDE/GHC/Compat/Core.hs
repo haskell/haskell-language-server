@@ -181,6 +181,7 @@ module Development.IDE.GHC.Compat.Core (
     SrcLoc.Located,
     SrcLoc.unLoc,
     getLoc,
+    getAnn,
     GHC.getLocA,
     GHC.locA,
     GHC.noLocA,
@@ -188,6 +189,7 @@ module Development.IDE.GHC.Compat.Core (
     LocatedAn,
     GHC.LocatedA,
     GHC.AnnListItem(..),
+    GHC.DeltaPos(..),
     GHC.NameAnn(..),
     SrcLoc.RealLocated,
     SrcLoc.GenLocated(..),
@@ -642,6 +644,10 @@ pattern FunTy af arg res <- TyCoRep.FunTy {ft_af = af, ft_arg = arg, ft_res = re
 
 class HasSrcSpan a where
   getLoc :: a -> SrcSpan
+
+-- | Use this for annotations, which we remove from 'getLoc'
+getAnn :: SrcLoc.GenLocated l e -> l
+getAnn = SrcLoc.getLoc
 
 instance HasSrcSpan SrcSpan where
   getLoc = id

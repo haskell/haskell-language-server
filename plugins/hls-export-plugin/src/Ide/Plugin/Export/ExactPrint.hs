@@ -6,7 +6,6 @@
 module Ide.Plugin.Export.ExactPrint
   ( LExportList
   , mkExportIE
-  , appendIE
   , removeMatchingIE
   , addCtorUnderParent
   , removeCtorUnderParent
@@ -15,53 +14,37 @@ module Ide.Plugin.Export.ExactPrint
   , freshCtorEntry
   ) where
 
-import           Control.Lens                              (_last, over)
-import           Data.Bifunctor                            (first)
-import           Data.List                                 (mapAccumL)
-import           Data.List.NonEmpty                        (NonEmpty (..))
-import           Data.Text                                 (Text)
-import qualified Data.Text                                 as T
+import           Data.List                               (mapAccumL)
+import           Data.List.NonEmpty                      (NonEmpty (..))
+import           Data.Text                               (Text)
+import qualified Data.Text                               as T
 import           Development.IDE.GHC.Compat
-import           Development.IDE.GHC.Orphans               ()
+import           Development.IDE.GHC.Orphans             ()
 #if MIN_VERSION_ghc(9,11,0)
-import           GHC                                       (DeltaPos (..),
-                                                            TrailingAnn (..))
 #elif MIN_VERSION_ghc(9,9,0)
-import           GHC                                       (DeltaPos (..),
-                                                            LocatedL,
-                                                            NoAnn (..),
-                                                            TrailingAnn (..),
-                                                            noAnn)
+import           GHC                                     (LocatedL, NoAnn (..),
+                                                          noAnn)
 #else
-import           GHC                                       (DeltaPos (..),
-                                                            LocatedL,
-                                                            TrailingAnn (..),
-                                                            addAnns,
-                                                            emptyComments,
-                                                            noAnn)
+import           GHC                                     (LocatedL, addAnns,
+                                                          emptyComments, noAnn)
 #endif
 
-import           Language.Haskell.GHC.ExactPrint           (d0, d1, exactPrint,
-                                                            getEntryDP,
-                                                            setEntryDP)
+import           Language.Haskell.GHC.ExactPrint         (d0, d1, exactPrint,
+                                                          setEntryDP)
 
 #if MIN_VERSION_ghc(9,11,0)
-import           GHC                                       (EpToken (..),
-                                                            LocatedLI)
+import           GHC                                     (EpToken (..),
+                                                          LocatedLI)
 #else
-import           GHC                                       (AddEpAnn (..))
+import           GHC                                     (AddEpAnn (..))
 #endif
-import           Data.Maybe                                (listToMaybe)
-import           Development.IDE.GHC.ExactPrint.Annotation (ensureTrailingComma,
-                                                            isCommaAnn,
-                                                            removeTrailingCommaAnn,
-                                                            trailingAnns,
-                                                            withTrailingComma)
-import           Development.IDE.GHC.ExactPrint.IE         (WrapKind (..),
-                                                            ieVar, mkIEName,
-                                                            mkTypeWithIE,
-                                                            mkWrappedName)
-import           Ide.Plugin.Export.Cursor                  (ExportFlavor (..))
+import           Development.IDE.GHC.ExactPrint.IE       (WrapKind (..), ieVar,
+                                                          mkIEName,
+                                                          mkTypeWithIE,
+                                                          mkWrappedName)
+import           Development.IDE.GHC.ExactPrint.ListItem (appendListItem,
+                                                          filterListItems)
+import           Ide.Plugin.Export.Cursor                (ExportFlavor (..))
 import           Ide.Plugin.Export.Utils
 
 -- | Located @[LIE GhcPs]@, the shape of an export list. Aliases either
@@ -141,41 +124,10 @@ overThingWithChildren f (IEThingWith x n w cs)      = IEThingWith x n w (f cs)
 #endif
 overThingWithChildren _ ie                          = ie
 
-appendIE :: LIE GhcPs -> LExportList -> LExportList
-appendIE item (L l items) = L l (fixLast items ++ [newItem (not (null items))])
-  where
-    newItem hasSibling =
-      setEntryDP (first removeTrailingCommaAnn item) (SameLine (if hasSibling then 1 else 0))
-    -- Reuse the comma that already separates the list's items. On a multiline
-    -- leading comma list that comma carries a 'DifferentLine' delta, so the new
-    -- separator lands on its own line instead of collapsing onto the last item.
-    fixLast = over _last (first addSep)
-    addSep = maybe ensureTrailingComma withTrailingComma (separatorComma items)
-
--- | The trailing comma that separates existing items, if the list has any.
-separatorComma :: [LIE GhcPs] -> Maybe TrailingAnn
-separatorComma items =
-  listToMaybe [c | L ann _ <- items, c <- trailingAnns ann, isCommaAnn c]
-
--- | Drop the first element matching @p@. A removed head hands its entry delta
--- to the next element so the list keeps its start, and the new last element
--- loses its separator comma.
--- - @Nothing@ if nothing matches
--- - @Just []@ if the sole element was removed.
-removeListItem
-  :: (LocatedAn AnnListItem a -> Bool)
-  -> [LocatedAn AnnListItem a]
-  -> Maybe [LocatedAn AnnListItem a]
-removeListItem p items = case break p items of
-  (_, [])               -> Nothing
-  (pre, removed : post) ->
-    let survivors = case (pre, post) of
-          ([], next : rest) -> setEntryDP next (getEntryDP removed) : rest
-          _                 -> pre ++ post
-     in Just (over _last (first removeTrailingCommaAnn) survivors)
-
 removeMatchingIE :: (IE GhcPs -> Bool) -> LExportList -> Maybe LExportList
-removeMatchingIE p (L l items) = L l <$> removeListItem (p . unLoc) items
+removeMatchingIE p (L l items)
+  | any (p . unLoc) items = Just (L l (filterListItems (not . p . unLoc) items))
+  | otherwise             = Nothing
 
 -- | 'Nothing' iff @ctor@ is already exported (via @T(..)@ or @T(...,ctor,...)@).
 addCtorUnderParent ::
@@ -188,7 +140,7 @@ addCtorUnderParent ::
 addCtorUnderParent parent ctor lst@(L l items) =
   case ctorExportEdit parent ctor items of
     AlreadyExported -> Nothing
-    AppendParent    -> Just (appendIE newThing lst)
+    AppendParent    -> Just (fmap (appendListItem newThing) lst)
     UpgradeBare     -> Just (L l (map (transformParent (const (unLoc newThing))) items))
     AddChild        -> Just (L l (map (transformParent (addCtorChildren ctor)) items))
   where
@@ -197,13 +149,9 @@ addCtorUnderParent parent ctor lst@(L l items) =
       | parentNameIs (rdrNameFS parent) ie = L itemLoc (f ie)
       | otherwise = L itemLoc ie
 
--- | Append @ctor@ to an @IEThingWith@'s children, reusing the sibling separator
--- comma. No-op for other items.
+-- | Append @ctor@ to an @IEThingWith@'s children. No-op for other items.
 addCtorChildren :: RdrName -> IE GhcPs -> IE GhcPs
-addCtorChildren ctor = overThingWithChildren $ \cs ->
-  let hasSibling = not (null cs)
-      newChild = setEntryDP (mkIEName ctor) (SameLine (if hasSibling then 1 else 0))
-   in (if hasSibling then map (first ensureTrailingComma) cs else cs) ++ [newChild]
+addCtorChildren ctor = overThingWithChildren (appendListItem (mkIEName ctor))
 
 -- | Remove @ctor@ from the export entries listing it under @parent@, or
 -- 'Nothing' if none does. Removing the last child downgrades @T(ctor)@ to @T@.
@@ -226,8 +174,8 @@ removeCtorUnderParent parent ctor (L l items)
     dropCtor changed item@(L itemLoc ie)
       | parentNameIs parentFS ie
       , Just children <- ieThingWithChildren ie
-      , Just kept <- removeListItem isCtor children
-      = (True, L itemLoc (rebuild ie kept))
+      , any isCtor children
+      = (True, L itemLoc (rebuild ie (filterListItems (not . isCtor) children)))
       | otherwise = (changed, item)
 
     -- An empty child list means ctor was the only child, so collapse T(ctor)
@@ -244,11 +192,9 @@ removeCtorUnderParent parent ctor (L l items)
 printExportList :: LExportList -> Text
 printExportList l = T.pack (exactPrint (setEntryDP l (SameLine 0)))
 
--- | Exactprint a single item, without the surrounding list layout. Dropping
--- the trailing comma keeps a spliced item from carrying it into text that
--- already supplies its own.
+-- | Exactprint a fresh item, without the surrounding list layout.
 printIE :: LIE GhcPs -> Text
-printIE item = T.pack (exactPrint (setEntryDP (first removeTrailingCommaAnn item) (SameLine 0)))
+printIE item = T.pack (exactPrint (setEntryDP item (SameLine 0)))
 
 -- | A fresh @T(ctor)@ export entry rendered as text, or 'Nothing' if @ctor@ is
 -- already exported in the parsed list. Under CPP this adds a standalone entry so

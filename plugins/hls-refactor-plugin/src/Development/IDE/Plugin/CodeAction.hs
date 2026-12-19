@@ -78,8 +78,7 @@ import           Development.IDE.Types.Diagnostics
 import           Development.IDE.Types.Exports
 import           Development.IDE.Types.Location
 import           Development.IDE.Types.Options
-import           GHC                                               (DeltaPos (..),
-                                                                    EpAnn (..),
+import           GHC                                               (EpAnn (..),
                                                                     LEpaComment)
 import           GHC.Iface.Ext.Types                               (ContextInfo (..),
                                                                     IdentifierDetails (..))
