@@ -22,6 +22,7 @@ import           Data.Foldable
 import           Data.List.Extra
 import           Data.Maybe
 import qualified Data.Text                                as T
+import           Data.Version                             (makeVersion)
 import           Development.IDE.GHC.Util
 import           Development.IDE.Plugin.Completions.Types (extendImportCommandId)
 import           Development.IDE.Test
@@ -2806,7 +2807,7 @@ addTypeAnnotationsToLiteralsTest = testGroup "add type annotations to literals t
       , "f = seq \"debug\" traceShow \"debug\""
       ]
       [ (DiagnosticSeverity_Warning, (6, 8), "Defaulting the type variable", Nothing)
-      , (DiagnosticSeverity_Warning, (6, 16), "Defaulting the type variable", Nothing)
+      , (DiagnosticSeverity_Warning, (6, if ghcFullVersion >= makeVersion [9, 14, 2] then 26 else 16), "Defaulting the type variable", Nothing)
       ]
       ("Add type annotation ‘" <> stringLit <> "’ to ‘\"debug\"’")
       [ "{-# OPTIONS_GHC -Wtype-defaults #-}"
@@ -3641,7 +3642,9 @@ addSigActionTests = let
     executeCodeAction chosenAction
     modifiedCode <- documentContents doc
     liftIO $ expectedCode @=? modifiedCode
-  issue806 = if ghcVersion >= GHC914 then
+  issue806 = if ghcFullVersion >= makeVersion [9, 14, 2] then
+                  "hello = print"           >:: "hello :: a0_0 -> IO ()" -- Bug fixed https://gitlab.haskell.org/ghc/ghc/-/issues/27390
+                else if ghcVersion >= GHC914 then
                   "hello = print"           >:: "hello :: GHC.Internal.Types.ZonkAny 0 -> IO ()" -- GHC 9.14 moved to GHC.Internal.Types
                 else if ghcVersion >= GHC910 then
                   "hello = print"           >:: "hello :: GHC.Types.ZonkAny 0 -> IO ()" -- GHC now returns ZonkAny 0 instead of Any. https://gitlab.haskell.org/ghc/ghc/-/issues/25895
