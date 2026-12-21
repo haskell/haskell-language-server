@@ -111,11 +111,6 @@
             "completionOn": true,
             "hoverOn": true
         },
-        "ormolu": {
-            "config": {
-                "external": false
-            }
-        },
         "overloaded-record-dot": {
             "globalOn": true
         },

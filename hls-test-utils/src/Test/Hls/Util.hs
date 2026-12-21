@@ -14,6 +14,7 @@ module Test.Hls.Util
     -- * Environment specifications
     -- for ignoring tests
     , ghcVersion, GhcVersion(..)
+    , ghcFullVersion
     , hostOS, OS(..)
     , matchesCurrentEnv, EnvSpec(..)
     , ignoreForGhcVersions
@@ -68,6 +69,7 @@ import           Data.Default
 import           Data.List.Extra                          (find)
 import           Data.Proxy
 import qualified Data.Text                                as T
+import           Data.Version                             (Version, makeVersion)
 import           Development.IDE                          (GhcVersion (..),
                                                            ghcVersion)
 import qualified Language.LSP.Protocol.Lens               as L
@@ -138,6 +140,14 @@ data EnvSpec = HostOS OS | GhcVer GhcVersion
 matchesCurrentEnv :: EnvSpec -> Bool
 matchesCurrentEnv (HostOS os)  = hostOS == os
 matchesCurrentEnv (GhcVer ver) = ghcVersion == ver
+
+-- | `ghcVersion` including the minor version. Prefer `ghcVersion` when the behaviour doesn't depend on the minor version
+ghcFullVersion :: Version
+ghcFullVersion = makeVersion
+    [ __GLASGOW_HASKELL__ `div` 100
+    , __GLASGOW_HASKELL__ `mod` 100
+    , __GLASGOW_HASKELL_PATCHLEVEL1__
+    ]
 
 data OS = Windows | MacOS | Linux
     deriving (Show, Eq)
