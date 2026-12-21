@@ -1,5 +1,202 @@
 # Changelog for haskell-language-server
 
+## 2.16.0.0
+
+- Support for GHC 9.12.5 and 9.14.2
+  - `hls-ormolu-plugin` is unavailable on GHC 9.14.2 until there is an ormolu release supporting `Cabal-syntax` 3.18
+- Drop binaries for GHC 9.12.2 and 9.12.4
+- Reintroduce `hls-retrie-plugin`
+- Add `hls-tilia-plugin`, a formatter plugin for [Tilia](https://github.com/mrkkrp/tilia)
+- Support Ormolu 0.9, Fourmolu 0.21, HLint 3.11 and `Cabal`/`Cabal-syntax` 3.18
+- Improvements to ghcide
+  - Restore LSP request cancellation
+  - Show module documentation on hover for imports
+  - Show the type of integer literals on hover
+  - Reuse unit cache directories across restarts
+- Improvements to `hls-plugin-api`
+  - Allow enabling and disabling file modification requests per plugin, with
+    `willCreateFilesOn`, `willRenameFilesOn` and `willDeleteFilesOn`
+- Improvements to `hls-cabal-plugin`
+  - Update the module's entry in its `.cabal` file when it is renamed
+  - Support adding newly created modules to the nearest `.cabal` file
+- Improvements to `hls-case-split-plugin`
+  - Qualify constructors when needed
+  - Lay out infix constructors properly
+  - Follow the module's use of `UnicodeSyntax`
+- Improvements to `hls-rename-plugin`
+  - Update the module declaration and imports when a module is renamed
+- Bug fixes
+  - Correct edits from several code actions
+  - Fix hover sometimes showing an incorrect signature
+  - Avoid leaking threads when restarting Shake
+
+### Pull Requests
+
+- Tilia 0.3.2
+  ([#5233](https://github.com/haskell/haskell-language-server/pull/5233)) by @mrkkrp
+- Update ai_policy.md
+  ([#5222](https://github.com/haskell/haskell-language-server/pull/5222)) by @fendor
+- Suppress Retrie rewrites for record argument patterns
+  ([#5220](https://github.com/haskell/haskell-language-server/pull/5220)) by @sh1vam31
+- Keep same-named exports of other modules when updating the exports map
+  ([#5219](https://github.com/haskell/haskell-language-server/pull/5219)) by @Rabari9999
+- Fix working directory and stdin races in functional tests
+  ([#5214](https://github.com/haskell/haskell-language-server/pull/5214)) by @sh1vam31
+- Fix broken links in the docs
+  ([#5213](https://github.com/haskell/haskell-language-server/pull/5213)) by @swinilohani616-dot
+- Compatibility with Tilia 0.3.x.x
+  ([#5212](https://github.com/haskell/haskell-language-server/pull/5212)) by @mrkkrp
+- Bump haskell-actions/setup from 2.12 to 2.13
+  ([#5210](https://github.com/haskell/haskell-language-server/pull/5210)) by @dependabot[bot]
+- Offer the add-instance-constraint action for standalone deriving
+  ([#5208](https://github.com/haskell/haskell-language-server/pull/5208)) by @Rabari9999
+- allow hlint 3.11
+  ([#5207](https://github.com/haskell/haskell-language-server/pull/5207)) by @juhp
+- Make Cabal plugin compatible with `Cabal`/`Cabal-syntax` 3.18
+  ([#5206](https://github.com/haskell/haskell-language-server/pull/5206)) by @georgefst
+- Remove some CPP branches
+  ([#5205](https://github.com/haskell/haskell-language-server/pull/5205)) by @simonhorlick
+- Bump cachix/cachix-action from 17 to 18
+  ([#5204](https://github.com/haskell/haskell-language-server/pull/5204)) by @dependabot[bot]
+- Bump fkirc/skip-duplicate-actions from 5.3.2 to 5.3.3
+  ([#5203](https://github.com/haskell/haskell-language-server/pull/5203)) by @dependabot[bot]
+- Show the type of an integer literal on hover, not fromInteger
+  ([#5198](https://github.com/haskell/haskell-language-server/pull/5198)) by @swinilohani616-dot
+- Small cleanup
+  ([#5196](https://github.com/haskell/haskell-language-server/pull/5196)) by @Aster89
+- Add AGENTS.md
+  ([#5195](https://github.com/haskell/haskell-language-server/pull/5195)) by @simonhorlick
+- Add a rename test for a name before the .. of a record
+  ([#5194](https://github.com/haskell/haskell-language-server/pull/5194)) by @swinilohani616-dot
+- Retrie action refactoring
+  ([#5193](https://github.com/haskell/haskell-language-server/pull/5193)) by @simonhorlick
+- Bump cachix/install-nix-action from 31 to 32
+  ([#5191](https://github.com/haskell/haskell-language-server/pull/5191)) by @dependabot[bot]
+- Fix orphaned progress sessions when a progress update is interrupted
+  ([#5189](https://github.com/haskell/haskell-language-server/pull/5189)) by @crtschin
+- Bump actions/cache from 4 to 6
+  ([#5188](https://github.com/haskell/haskell-language-server/pull/5188)) by @dependabot[bot]
+- Bump haskell-actions/setup from 2.11 to 2.12
+  ([#5187](https://github.com/haskell/haskell-language-server/pull/5187)) by @dependabot[bot]
+- Fix extending empty hiding list (#5111)
+  ([#5186](https://github.com/haskell/haskell-language-server/pull/5186)) by @marcellussiegburg
+- Allow enabling/disabling of file modification requests in plugins
+  ([#5185](https://github.com/haskell/haskell-language-server/pull/5185)) by @fendor
+- Fix CI caching
+  ([#5182](https://github.com/haskell/haskell-language-server/pull/5182)) by @crtschin
+- setup cabal audit
+  ([#5180](https://github.com/haskell/haskell-language-server/pull/5180)) by @lambdajon
+- Fix fixity issue when catching exceptions when handling `.hie` files
+  ([#5178](https://github.com/haskell/haskell-language-server/pull/5178)) by @crtschin
+- notes: don't report an error for positions past the last line
+  ([#5175](https://github.com/haskell/haskell-language-server/pull/5175)) by @swinilohani616-dot
+- Restore LSP request cancellation
+  ([#5172](https://github.com/haskell/haskell-language-server/pull/5172)) by @crtschin
+- Drop position mappings when a document is closed
+  ([#5170](https://github.com/haskell/haskell-language-server/pull/5170)) by @crtschin
+- Add interpreter ways adjustment for GHC versions prior to 9.14 (#5167)
+  ([#5168](https://github.com/haskell/haskell-language-server/pull/5168)) by @soulomoon
+- Fix "Add placeholders for all missing methods" action
+  ([#5164](https://github.com/haskell/haskell-language-server/pull/5164)) by @Aster89
+- Case split test cleanup
+  ([#5162](https://github.com/haskell/haskell-language-server/pull/5162)) by @Aster89
+- Fix `(fou|o)rmolu` conditionals in `func-test`
+  ([#5161](https://github.com/haskell/haskell-language-server/pull/5161)) by @Aster89
+- Bump shake-bench version
+  ([#5158](https://github.com/haskell/haskell-language-server/pull/5158)) by @soulomoon
+- Expand request template
+  ([#5156](https://github.com/haskell/haskell-language-server/pull/5156)) by @dyniec
+- `runSessionWithConfig` -> `runSessionWithServerInTmpDir` in `test/functional/Format.hs`
+  ([#5154](https://github.com/haskell/haskell-language-server/pull/5154)) by @Aster89
+- Workaround `func-test`'s flakiness by forcing serial testing
+  ([#5152](https://github.com/haskell/haskell-language-server/pull/5152)) by @Aster89
+- ci: Workaround broken macos actions image
+  ([#5150](https://github.com/haskell/haskell-language-server/pull/5150)) by @simonhorlick
+- Escape temp file cpp markers in a consistent way on windows
+  ([#5148](https://github.com/haskell/haskell-language-server/pull/5148)) by @simonhorlick
+- Reintroduce hls-retrie-plugin
+  ([#5147](https://github.com/haskell/haskell-language-server/pull/5147)) by @simonhorlick
+- Bump ghc version in pre-commit workflow
+  ([#5146](https://github.com/haskell/haskell-language-server/pull/5146)) by @dyniec
+- Add a debug shell option for nix
+  ([#5141](https://github.com/haskell/haskell-language-server/pull/5141)) by @marcellussiegburg
+- fix: CodeAction respects local qualification when filling suggested constraint (#5085)
+  ([#5134](https://github.com/haskell/haskell-language-server/pull/5134)) by @blackheaven
+- renaming recommended-fields to recommended-fields-snippet to ease aut…
+  ([#5131](https://github.com/haskell/haskell-language-server/pull/5131)) by @Tanja218
+- Return default result for ImportActions when rule fails.
+  ([#5130](https://github.com/haskell/haskell-language-server/pull/5130)) by @kosmikus
+- Fix hovering on a function can show an incorrect signature
+  ([#5129](https://github.com/haskell/haskell-language-server/pull/5129)) by @battermann
+- Unification of code action titles for dependencies and modules
+  ([#5127](https://github.com/haskell/haskell-language-server/pull/5127)) by @Tanja218
+- Update Docs: Setup for Sublime Text
+  ([#5126](https://github.com/haskell/haskell-language-server/pull/5126)) by @fabsch225
+- Show module haddock documentation on hover for imports
+  ([#5124](https://github.com/haskell/haskell-language-server/pull/5124)) by @julianjumper
+- Add support for file creation request  handling in `CabalAdd`
+  ([#5123](https://github.com/haskell/haskell-language-server/pull/5123)) by @ChristophHochrainer
+- Use base's `hDuplicateTo`; drop the patched copy
+  ([#5117](https://github.com/haskell/haskell-language-server/pull/5117)) by @dschrempf
+- Fix replace qualified with removes backticks
+  ([#5116](https://github.com/haskell/haskell-language-server/pull/5116)) by @battermann
+- Add a Tilia formatter plugin
+  ([#5109](https://github.com/haskell/haskell-language-server/pull/5109)) by @mrkkrp
+- Fix broken link to generic plugin configuration in docs
+  ([#5108](https://github.com/haskell/haskell-language-server/pull/5108)) by @RyosukeDTomita
+- Support fourmolu 0.21
+  ([#5103](https://github.com/haskell/haskell-language-server/pull/5103)) by @brandonchinn178
+- Use a direct cradle instead of a cabal project in case-split plugin's tests
+  ([#5099](https://github.com/haskell/haskell-language-server/pull/5099)) by @Aster89
+- Give decent names to some tests I left unintentionally unnamed
+  ([#5096](https://github.com/haskell/haskell-language-server/pull/5096)) by @Aster89
+- Qualify constructors when needed
+  ([#5094](https://github.com/haskell/haskell-language-server/pull/5094)) by @Aster89
+- Support ormolu 0.9
+  ([#5093](https://github.com/haskell/haskell-language-server/pull/5093)) by @alexfmpe
+- Drop the `listVisibleModuleNames` panic guard
+  ([#5092](https://github.com/haskell/haskell-language-server/pull/5092)) by @crtschin
+- Even if `UnicodeSyntax` is enabled, use `NormalSyntax` syntax if more than half of the existing cases use it.
+  ([#5091](https://github.com/haskell/haskell-language-server/pull/5091)) by @Aster89
+- Use stable cache key for unit cache directories 
+  ([#5090](https://github.com/haskell/haskell-language-server/pull/5090)) by @crtschin
+- Add info about debug logs to issue template
+  ([#5088](https://github.com/haskell/haskell-language-server/pull/5088)) by @dyniec
+- Lay an infix constructor properly
+  ([#5082](https://github.com/haskell/haskell-language-server/pull/5082)) by @Aster89
+- Use `appendMissingPats` from ghc-exactprint
+  ([#5080](https://github.com/haskell/haskell-language-server/pull/5080)) by @Aster89
+- Correctly detect file-local `NoUnicodeSyntax`
+  ([#5078](https://github.com/haskell/haskell-language-server/pull/5078)) by @Aster89
+- Add AI policy
+  ([#5076](https://github.com/haskell/haskell-language-server/pull/5076)) by @fendor
+- Update plugin support matrix to match 2.15.0.0
+  ([#5065](https://github.com/haskell/haskell-language-server/pull/5065)) by @crtschin
+- Appropriately deal with files that don't end with a line terminator
+  ([#5058](https://github.com/haskell/haskell-language-server/pull/5058)) by @Aster89
+- Prepare release 2.15.0.0
+  ([#5056](https://github.com/haskell/haskell-language-server/pull/5056)) by @crtschin
+- Support for GHC 9.14.2
+  ([#5045](https://github.com/haskell/haskell-language-server/pull/5045)) by @guibou
+- Put the cwd shifts in tests behind an opt-in
+  ([#5044](https://github.com/haskell/haskell-language-server/pull/5044)) by @crtschin
+- [Performance] Run refresh work in the existing force runner
+  ([#5039](https://github.com/haskell/haskell-language-server/pull/5039)) by @soulomoon
+- Bump haskell-actions/setup from 2.11 to 2.12 in /.github/actions/setup-build
+  ([#5038](https://github.com/haskell/haskell-language-server/pull/5038)) by @dependabot[bot]
+- Bump haskell-actions/setup from 2.11 to 2.12
+  ([#5037](https://github.com/haskell/haskell-language-server/pull/5037)) by @dependabot[bot]
+- Guard against leaking threads while restarting shake
+  ([#5027](https://github.com/haskell/haskell-language-server/pull/5027)) by @crtschin
+- Bump softprops/action-gh-release from 2 to 3
+  ([#4987](https://github.com/haskell/haskell-language-server/pull/4987)) by @dependabot[bot]
+- eval: feed `stdin` from an empty temporary file to avoid hangs
+  ([#4963](https://github.com/haskell/haskell-language-server/pull/4963)) by @dschrempf
+- Handle file rename in .cabal file
+  ([#4961](https://github.com/haskell/haskell-language-server/pull/4961)) by @VeryMilkyJoe
+- Handle file renaming
+  ([#4957](https://github.com/haskell/haskell-language-server/pull/4957)) by @VeryMilkyJoe
+
 ## 2.15.0.0
 
 - Remove `hls-retrie-plugin`
