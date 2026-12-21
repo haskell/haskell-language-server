@@ -5,7 +5,7 @@
 {-# LANGUAGE RecordWildCards   #-}
 {-# LANGUAGE TypeFamilies      #-}
 
-module Ide.Main(defaultMain, runLspMode, Log(..)) where
+module Ide.Main(defaultMain, runLspMode, clearCaches, Log(..)) where
 
 import           Control.Monad.Extra
 import qualified Data.Aeson.Encode.Pretty      as A
@@ -23,6 +23,7 @@ import           Development.IDE.Core.Tracing  (withTelemetryRecorder)
 import           Development.IDE.Main          (isLSP)
 import qualified Development.IDE.Main          as IDEMain
 import qualified Development.IDE.Session       as Session
+import qualified Development.IDE.Session.Ghc   as SessionGhc
 import qualified Development.IDE.Types.Options as Ghcide
 import qualified HIE.Bios.Environment          as HieBios
 import           HIE.Bios.Types                hiding (Log)
@@ -116,12 +117,25 @@ defaultMain recorder args idePlugins = do
           cradle <- Session.loadCradle def (cmapWithPrio LogSession recorder) hieYaml d
           (CradleSuccess libdir) <- HieBios.getRuntimeGhcLibDir cradle
           putStr libdir
+        ClearCacheMode scope ->
+          clearCaches scope
   where
     encodePrettySorted = A.encodePretty' A.defConfig
       { A.confCompare = compare
       }
 
 -- ---------------------------------------------------------------------
+
+-- | Delete the caches of all projects, or of the project in the current
+-- directory, printing the folder that was handled.
+clearCaches :: ClearCacheScope -> IO ()
+clearCaches scope = do
+    dir <- case scope of
+        AllProjects    -> SessionGhc.getCacheRoot
+        CurrentProject -> SessionGhc.getProjectCacheDir =<< getCurrentDirectory
+    ifM (doesDirectoryExist dir)
+        (removeDirectoryRecursive dir >> putStrLn ("Removed " <> dir))
+        (putStrLn ("Nothing to remove at " <> dir))
 
 runLspMode :: Recorder (WithPriority Log) -> GhcideArguments -> IdePlugins IdeState -> IO ()
 runLspMode recorder ghcideArgs@GhcideArguments{..} idePlugins = withTelemetryRecorder $ \telemetryRecorder' -> do
