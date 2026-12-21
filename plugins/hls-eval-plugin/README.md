@@ -4,7 +4,7 @@ The Eval plugin evaluates code inserted in comments, along with top level `IO ()
 
 This is mainly useful to test and document functions and to quickly evaluate small expressions.
 
-Line of code to be evaluated are introduced by __>>>__
+Lines of code to be evaluated are introduced by __>>>__
 
 A quick calculation:
 
