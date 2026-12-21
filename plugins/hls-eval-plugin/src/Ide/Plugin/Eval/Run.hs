@@ -13,7 +13,7 @@ import           Control.Arrow                        (left)
 import           Control.Lens                         ((&))
 import           Control.Monad                        (filterM, forM, forM_,
                                                        guard)
-import           Control.Monad.Catch                  (SomeException, catch)
+import           Control.Monad.Catch                  (catch)
 import           Control.Monad.IO.Class               (MonadIO (liftIO))
 import           Control.Monad.Trans                  (lift)
 import           Control.Monad.Trans.Except           (ExceptT (..), runExceptT)
@@ -284,7 +284,7 @@ runnerRules recorder plId = defineNoDiagnostics (cmapWithPrio LogShake recorder)
                                 return $ if isIOUnit resultType
                                     then Just $ RunTarget range valueNameAsText (Just $ Runner runnerName (runnerModuleFilePath runnerModule))
                                     else Nothing
-                            ) `catch` \(_ :: SomeException) -> pure Nothing
+                            ) `catch` \(_ :: SourceError) -> pure Nothing
             pure . Just $ (ioUnitTargets <> targetsWithRunners)
 mkRunCommands :: Recorder (WithPriority Log) -> IdeState -> PluginId -> TextDocumentIdentifier -> ExceptT PluginError (HandlerM Config) [(Range, Command)]
 mkRunCommands recorder st plId textDocument =
