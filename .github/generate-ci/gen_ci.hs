@@ -66,18 +66,18 @@ data GHC
   = GHC967
   | GHC984
   | GHC9103
-  | GHC9122
-  | GHC9124
+  | GHC9125
   | GHC9141
+  | GHC9142
   deriving (Show, Eq, Ord, Enum, Bounded)
 
 ghcVersion :: GHC -> String
 ghcVersion GHC967  = "9.6.7"
 ghcVersion GHC984  = "9.8.4"
 ghcVersion GHC9103 = "9.10.3"
-ghcVersion GHC9122 = "9.12.2"
-ghcVersion GHC9124 = "9.12.4"
+ghcVersion GHC9125 = "9.12.5"
 ghcVersion GHC9141 = "9.14.1"
+ghcVersion GHC9142 = "9.14.2"
 
 ghcVersionIdent :: GHC -> String
 ghcVersionIdent = filter (/= '.') . ghcVersion
