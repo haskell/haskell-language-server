@@ -46,6 +46,7 @@ inlineThisTests =
       , testProvider "where binder" ["NestedWhere"] 5 4 ["Inline e"]
       , testProvider "let binder" ["NestedLet"] 4 6 ["Inline e"]
       , testProvider "operator" ["Operator"] 4 8 ["Inline */"]
+      , testProvider "use inside a section" ["Section"] 6 11 ["Inline e"]
       , testProvider "rule" ["RuleMaybeNothing"] 2 11 ["Apply rule maybe/nothing forward", "Apply rule maybe/nothing backwards"]
       , testProvider "type synonym" ["TypeSyn"] 2 5 ["Unfold UserId", "Fold UserId"]
       , testProvider "multi clause lhs" ["MultiClause"] 3 0 []
@@ -120,6 +121,10 @@ unfoldTests =
     [ testUnfold "top level function" ["Identity"] 4 0
     , testUnfold "active cpp branch only" ["CPP"] 5 0
     , testUnfold "comment in the definition" ["UnfoldComment"] 4 0
+    , testProvider "record constructor pattern" ["RecCon"] 3 0 []
+    , testProvider "nested record constructor pattern" ["RecCon"] 8 0 []
+    , testProvider "record construction in the body" ["RecCon"] 13 0
+        ["Unfold makeRecord", "Fold makeRecord"]
 
       -- The action is run in the defining module, but the changes all happen
       -- in the target module.
