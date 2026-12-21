@@ -6,7 +6,7 @@ module Main
   ( main
   ) where
 
-import           Control.Lens               (Prism', prism', (^.), (^..), (^?))
+import           Control.Lens               (Prism', prism', (^.), (^?))
 import           Control.Monad              (void)
 import           Data.Maybe                 (maybeToList)
 import           Data.Text                  (Text, lines, unlines, unpack)
@@ -125,6 +125,27 @@ codeActionTests = testGroup
       Prelude.flip inspectCodeAction [title]
   , goldenWithRangeSplit "Split pattern inside Just _" "TSplitJustUnderscore" $
       Range (Position 1 17) (Position 1 18)
+  , goldenWithRangeSplit "Split minimal pattern" "TSplitMinimal" $
+      Range (Position 1 10) (Position 1 11)
+  , goldenWithRangeSplit "Split variable pattern" "TSplitVarPattern" $
+      Range (Position 1 10) (Position 1 11)
+  , goldenWithRangeSplit "Split pattern in case alternative" "TSplitCaseAlt" $
+      Range (Position 2 7) (Position 2 8)
+  , goldenWithRangeSplit "Split pattern in braced case alternative" "TSplitBracedCaseAlt" $
+      Range (Position 2 19) (Position 2 20)
+
+  -- Both actions available at the same range
+  , expectCodeActionsAvailable "Both case split and pattern split actions" "TBothActions"
+      (Range (Position 9 7) (Position 9 8))
+      [ CS.caseSplitPluginCodeActionTitle
+      , CS.splitPatternCodeActionTitle
+      ]
+  , goldenWithRangeAction "Both actions: case split" "TBothActions"
+      (Range (Position 9 7) (Position 9 8))
+      "expectedCaseSplit" CS.caseSplitPluginCodeActionTitle (void . waitForDiagnosticsFrom)
+  , goldenWithRangeAction "Both actions: pattern split" "TBothActions"
+      (Range (Position 9 7) (Position 9 8))
+      "expectedSplit" CS.splitPatternCodeActionTitle (const $ void waitForBuildQueue)
 
   -- Nested case expressions
   , goldenWithClass "Complete `case` nested in incomplete `case`" "TCompleteCaseInsideIncompleteCase" $
@@ -291,19 +312,30 @@ expectNoCodeActionAvailable title path = expectCodeActionsAvailable title path a
   where
     anywhere = Range (Position 0 0) (Position 999 999)
 
+goldenWithRangeAction
+  :: TestName
+  -> FilePath
+  -> Range
+  -> FilePath
+  -> Text
+  -> (TextDocumentIdentifier -> Session ())
+  -> TestTree
+goldenWithRangeAction title path range expected actionTitle waitReady =
+  goldenWithHaskellDocInTmpDir def caseSplitPlugin title (mkFs $ FS.directProject (path <.> "hs")) path expected "hs" $ \doc -> do
+    void $ waitReady doc
+    actions <- getCodeActions doc range
+    action <- liftIO $ inspectCodeAction actions [actionTitle]
+    executeCodeAction action
+
 goldenWithRange :: TestName -> FilePath -> Range -> TestTree
 goldenWithRange title path range =
-  goldenWithHaskellDocInTmpDir def caseSplitPlugin title (mkFs $ FS.directProject (path <.> "hs")) path "expected" "hs" $ \doc -> do
-    _ <- waitForDiagnosticsFrom doc
-    [action] <- concatMap (^.. _CACodeAction) <$> getCodeActions doc range
-    executeCodeAction action
+  goldenWithRangeAction title path range "expected"
+    CS.caseSplitPluginCodeActionTitle (void . waitForDiagnosticsFrom)
 
 goldenWithRangeSplit :: TestName -> FilePath -> Range -> TestTree
 goldenWithRangeSplit title path range =
-  goldenWithHaskellDocInTmpDir def caseSplitPlugin title (mkFs $ FS.directProject (path <.> "hs")) path "expected" "hs" $ \doc -> do
-    void waitForBuildQueue
-    [action] <- concatMap (^.. _CACodeAction) <$> getCodeActions doc range
-    executeCodeAction action
+  goldenWithRangeAction title path range "expected"
+    CS.splitPatternCodeActionTitle (const $ void waitForBuildQueue)
 
 goldenWithClass :: TestName -> FilePath -> ([Command |? CodeAction] -> IO CodeAction) -> TestTree
 goldenWithClass title path findAction =

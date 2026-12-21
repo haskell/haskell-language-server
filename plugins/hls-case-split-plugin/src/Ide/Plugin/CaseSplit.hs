@@ -81,9 +81,8 @@ import           Data.Generics.Schemes                 (everywhere, everywhereM,
 import           Data.List.Extra                       (findIndex, unsnoc)
 import           Data.List.NonEmpty                    (NonEmpty, nonEmpty)
 import qualified Data.List.NonEmpty                    as NE
-import           Data.Maybe                            (fromMaybe, isJust,
-                                                        listToMaybe, mapMaybe,
-                                                        maybeToList)
+import           Data.Maybe                            (fromMaybe, listToMaybe,
+                                                        mapMaybe, maybeToList)
 import           Data.Text                             (Text)
 import qualified Data.Text                             as T
 import           Development.IDE                       (FileDiagnostic (fdStructuredMessage),
@@ -111,15 +110,12 @@ import           Development.IDE.GHC.Compat            (ConLike (PatSynCon, Real
                                                         getLoc,
                                                         mkPrintUnqualifiedDefault,
                                                         showSDocUnsafe, unLoc)
-import           Development.IDE.GHC.Compat.Core       (AnnListItem,
-                                                        EpAnnHsCase (EpAnnHsCase),
+import           Development.IDE.GHC.Compat.Core       (EpAnnHsCase (EpAnnHsCase),
                                                         GrhsAnn (..),
                                                         HasSrcSpan,
                                                         HsLamVariant (LamCase),
                                                         HsMatchContext (FunRhs, LamAlt),
-                                                        LocatedAn,
                                                         TcGblEnv (..),
-                                                        lann_trailing,
                                                         srcSpanStartCol)
 import qualified Development.IDE.GHC.Compat.Core       as Ext
 import           Development.IDE.GHC.Compat.Error      (DsMessage (DsNonExhaustivePatterns),
@@ -127,8 +123,7 @@ import           Development.IDE.GHC.Compat.Error      (DsMessage (DsNonExhausti
                                                         msgEnvelopeErrorL)
 import           Development.IDE.GHC.Compat.ExactPrint (d0, d1, exactPrint,
                                                         noAnnSrcSpanDP0,
-                                                        noAnnSrcSpanDP1,
-                                                        setEntryDP)
+                                                        noAnnSrcSpanDP1)
 import           Development.IDE.GHC.Compat.Util       (member, mkFastString)
 import           Development.IDE.Types.Diagnostics     (FileDiagnostic (fdLspDiagnostic),
                                                         _SomeStructuredMessage)
@@ -147,7 +142,7 @@ import           GHC.Hs                                (EpAnnLam (EpAnnLam),
                                                         GRHSs (grhssGRHSs),
                                                         GhcPs,
                                                         HsRecFields (HsRecFields),
-                                                        XCase, XLam, deltaPos,
+                                                        XCase, XLam,
                                                         unnamedHoleRdrName)
 import           GHC.HsToCore.Pmc.Solver.Types         (Nabla (nabla_tm_st),
                                                         PmAltCon (..),
@@ -156,8 +151,6 @@ import           GHC.HsToCore.Pmc.Solver.Types         (Nabla (nabla_tm_st),
                                                         VarInfo (vi_pos))
 import           GHC.Parser.Annotation                 (EpUniToken (EpUniTok),
                                                         IsUnicodeSyntax (NormalSyntax, UnicodeSyntax),
-                                                        TrailingAnn (AddSemiAnn),
-                                                        addTrailingAnnToA,
                                                         emptyComments,
                                                         noSrcSpanA)
 import           GHC.Types.Name                        (HasOccName (occName),
@@ -249,14 +242,14 @@ suggestCaseSplitProvider recorder state _ CodeActionParams{..}
 
   (pprCtx, tcGblEnv) <- getPprCtx state nfp
 
-  codeAction <- case traverse (makeCodeAction caps verTxtDocId pprCtx psOld arrowSyntax) diagAndMissingCtors of
+  caseSplitAction <- case traverse (makeCodeAction caps verTxtDocId pprCtx psOld arrowSyntax) diagAndMissingCtors of
                      Left unsupportedPat -> do logWith recorder Warning $ LogPatternNotSupportedYet unsupportedPat
                                                pure Nothing
                      Right cAct -> pure cAct
 
-  let splitAction = makeSplitCodeAction caps verTxtDocId pprCtx tcGblEnv psOld _range
+  let varSplitAction = makeSplitCodeAction caps verTxtDocId pprCtx tcGblEnv psOld _range
 
-  pure $ InL $ InR <$> (maybeToList codeAction <> maybeToList splitAction)
+  pure $ InL $ InR <$> (maybeToList caseSplitAction <> maybeToList varSplitAction)
 
   where
     makeCodeAction :: ClientCapabilities
@@ -455,7 +448,7 @@ makeSplitCodeAction :: ClientCapabilities
 makeSplitCodeAction caps verTxtDocId pprCtx tcGblEnv ps range = do
   plan <- findSplitPlan tcGblEnv pprCtx range ps
   psNew <- graftSplitPattern plan ps
-  pure CodeAction { _title       = splitPatternCodeActionTitle
+  Just CodeAction { _title       = splitPatternCodeActionTitle
                   , _kind        = Just CodeActionKind_Refactor
                   , _diagnostics = Nothing
                   , _isPreferred = Nothing
@@ -572,27 +565,22 @@ graftMatchGroup plan node
     go :: MatchGroup GhcPs (LHsExpr GhcPs) -> Maybe (MatchGroup GhcPs (LHsExpr GhcPs))
     go mg@(MG { mg_alts = L altsLoc alts })
       | Just idx <- findIndex ((== splitMatchSpan plan) . getLoc) alts
-      , let newPats = splitPats plan
-            n = length newPats
-            isBraced = isJust $ getOpeningBraceCol altsLoc
-            deltaCol = case parseMatchLayout mg of
-                         NonBraced              -> 0
-                         Braced (SomeMatches i) -> i
-                         Braced NoMatches       -> indentation def
-            groupEnd = idx < length alts - 1
-            keepSemi k = isBraced && (k < n - 1 || groupEnd)
-            copies = case splitAt idx alts of
-                       (prefix, original : rest) ->
-                         prefix <> zipWith (\k pat -> let c  = replacePattern plan pat original
-                                                          c' = if k == 0
-                                                               then c
-                                                               else setEntryDP c (deltaPos 1 deltaCol)
-                                                      in if keepSemi k then addSemiCol c' else c')
-                                           [0 ..]
-                                           newPats
-                         <> rest
-                       _ -> alts
-      = Just mg { mg_alts = L altsLoc copies }
+      , (prefix, original : rest) <- splitAt idx alts
+      , firstPat : otherPats <- splitPats plan
+      = let copies = case NE.nonEmpty otherPats of
+                       Nothing -> [replacePattern plan firstPat original]
+                       Just otherPats ->
+                         let -- Let ghc-exactprint lay out the copies of the split
+                             -- alternative relative to the original one.
+                             otherMatches = NE.map (\pat -> replacePattern plan pat original) otherPats
+                             singleAltMG = mg { mg_alts = L altsLoc [original] }
+                             laidOut = appendMissingPats singleAltMG otherMatches (parseMatchLayout mg)
+                             L _ laidOutAlts = mg_alts laidOut
+                         in case laidOutAlts of
+                              firstMatch : restMatches ->
+                                replacePattern plan firstPat firstMatch : restMatches
+                              [] -> []
+        in Just mg { mg_alts = L altsLoc (prefix <> copies <> rest) }
       | otherwise = Nothing
 
 replacePattern :: SplitPlan
@@ -801,18 +789,3 @@ getOpeningBraceCol _ = Nothing
 -- | Get the starting column of an 'HasSrcSpan'.
 getStartCol :: HasSrcSpan a => a -> Int
 getStartCol = srcSpanStartCol . realSrcSpan . getLoc
-
--- | Add semicolon, unless one is already present.
-addSemiCol :: LocatedAn AnnListItem a -> LocatedAn AnnListItem a
-addSemiCol (L l@(EpAnn _ ls _) e)
-  | none isSemiCol (lann_trailing ls)
-  = L (addTrailingAnnToA (AddSemiAnn (EpTok d0)) emptyComments l) e
-  where
-    isSemiCol :: TrailingAnn -> Bool
-    isSemiCol (AddSemiAnn _) = True
-    isSemiCol _              = False
-addSemiCol l = l
-
--- | Convenient negation of 'any'.
-none :: Foldable t => (a -> Bool) -> t a -> Bool
-none p xs = not $ any p xs
