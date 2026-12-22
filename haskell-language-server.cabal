@@ -1642,7 +1642,7 @@ library hls-tilia-plugin
     , mtl
     , safe-exceptions
     , text
-    , tilia           ^>=0.3
+    , tilia           >=0.3.2 && <0.4
     , transformers
 
 
