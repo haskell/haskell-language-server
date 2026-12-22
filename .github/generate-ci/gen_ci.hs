@@ -124,7 +124,7 @@ distroName Rocky8     = "unknown"
 
 distroInstall :: Distro -> String
 distroInstall Debian10 = "sed -i s/deb.debian.org/archive.debian.org/g /etc/apt/sources.list && sed -i 's|security.debian.org|archive.debian.org/|g' /etc/apt/sources.list && sed -i /-updates/d /etc/apt/sources.list && apt-get update && apt-get install -y"
-distroInstall Debian11   = "apt-get update && apt-get install -y"
+distroInstall Debian11   = "sed -i s/deb.debian.org/archive.debian.org/g /etc/apt/sources.list && apt-get update && apt-get install -y"
 distroInstall Debian12   = "apt-get update && apt-get install -y"
 distroInstall Debian13   = "apt-get update && apt-get install -y"
 distroInstall Ubuntu2004 = "apt-get update && apt-get install -y"

@@ -7,8 +7,9 @@ set -eux
 if [ -e "$HOME/.brew" ] ; then
 	(
 	cd "$HOME/.brew"
-	git fetch --depth 1
-	git reset --hard origin/master
+	git fetch --depth 1 origin +refs/heads/main:refs/remotes/origin/main
+	git checkout --force -B main origin/main
+	git remote set-head origin main
 	)
 else
 	git clone --depth=1 https://github.com/Homebrew/brew "$HOME/.brew"
