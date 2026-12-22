@@ -30,7 +30,7 @@ import           Development.IDE.Core.Compile       (setNonHomeFCHook)
 import           Development.IDE.Core.PluginUtils   (mkFormattingHandlers)
 import           Development.IDE.Import.FindImports (ModuleToFilenames (..))
 import           GHC.Data.Maybe                     (MaybeErr (Succeeded))
-import           GHC.Driver.Env                     (HscEnv,
+import           GHC.Driver.Env                     (HscEnv, hsc_HUG,
                                                      hsc_all_home_unit_ids,
                                                      hsc_dflags, hsc_units)
 import           GHC.Driver.Session                 (FlagSpec (..), homeUnitId_,
@@ -51,6 +51,8 @@ import           GHC.Types.PkgQual                  (PkgQual (NoPkgQual))
 import           GHC.Types.Unique.Map               (lookupUniqMap)
 import           GHC.Unit.Finder                    (FindResult (Found),
                                                      findImportedModule)
+import           GHC.Unit.Home.Graph                (lookupHug)
+import           GHC.Unit.Home.ModInfo              (hm_iface)
 import           GHC.Unit.Info                      (unitPackageNameString,
                                                      unitPackageVersion)
 import           GHC.Unit.Module                    (Definite (..),
@@ -185,17 +187,15 @@ interfaceIn ideState fp env name =
   fmap (either (const Nothing) id) . tryAny $
     firstJustM
       id
-      [ firstJustM loaded inSession
+      [ firstJustM inSession (Set.toList (hsc_all_home_unit_ids env))
       , compiledNow
       , firstJustM loaded =<< inPackages
       ]
   where
     env' = setNonHomeFCHook env
     modName = mkModuleName (T.unpack name)
-    inSession =
-      [ mkModule (RealUnit (Definite unit)) modName
-      | unit <- Set.toList (hsc_all_home_unit_ids env)
-      ]
+    inSession unit =
+      fmap (interfaceOf . hm_iface) <$> lookupHug (hsc_HUG env) unit modName
     compiledNow = runAction "Tilia" ideState $
       use GetModulesPaths fp >>= \case
         Just paths
