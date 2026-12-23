@@ -326,6 +326,16 @@ codeActionTests = testGroup "code actions"
 insertImportTests :: TestTree
 insertImportTests = testGroup "insert import"
   [ checkImport
+        "last import inside CPP conditional"
+        "CppConditionalImports.hs"
+        "CppConditionalImports.expected.hs"
+        "import Data.Int"
+  , checkImport
+        "last import inside nested CPP conditionals"
+        "CppNestedConditionalImports.hs"
+        "CppNestedConditionalImports.expected.hs"
+        "import Data.Int"
+  , checkImport
         "module where keyword lower in file no exports"
         "WhereKeywordLowerInFileNoExports.hs"
         "WhereKeywordLowerInFileNoExports.expected.hs"
