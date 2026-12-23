@@ -55,7 +55,8 @@ import           Development.IDE.GHC.Compat.Error                  (TcRnMessage 
                                                                     _TcRnMessage,
                                                                     _TcRnSolverReport,
                                                                     msgEnvelopeErrorL,
-                                                                    reportContentL)
+                                                                    reportContentL,
+                                                                    reportContextL)
 import           Development.IDE.GHC.Compat.Util
 import           Development.IDE.GHC.Error
 import           Development.IDE.GHC.ExactPrint
@@ -86,7 +87,17 @@ import           GHC.Iface.Ext.Types                               (ContextInfo 
 import qualified GHC.LanguageExtensions                            as Lang
 
 import           Development.IDE.GHC.Compat.ExactPrint
-import           GHC.Tc.Errors.Types                               (ShadowedNameProvenance (..))
+import           GHC.Tc.Errors.Types                               (ShadowedNameProvenance (..),
+                                                                    SolverReportErrCtxt,
+                                                                    cec_encl)
+import           GHC.Tc.Types.Constraint                           (Implication (Implic, ic_info, ic_skols))
+import           GHC.Tc.Utils.TcType                               (ltPatersonSize,
+                                                                    pSizeClassPredX,
+                                                                    pSizeTypeX)
+import           GHC.Types.Var.Set                                 (emptyVarSet,
+                                                                    extendVarSetList,
+                                                                    mkVarSet,
+                                                                    subVarSet)
 import           Ide.Logger                                        hiding
                                                                    (group)
 import           Ide.PluginUtils                                   (extendToFullLines,
@@ -153,7 +164,9 @@ import           GHC.Tc.Types.CtLoc                                (ctl_env,
                                                                     getCtLocEnvLoc)
 #endif
 
-import           GHC.Tc.Types.Origin                               (CtOrigin (LiteralOrigin))
+import           GHC.Tc.Types.Origin                               (ClsInstOrQC (IsClsInst),
+                                                                    CtOrigin (LiteralOrigin),
+                                                                    SkolemInfoAnon (InstSkol))
 
 -------------------------------------------------------------------------------------------------
 
@@ -1283,22 +1296,46 @@ scopeAwarePprCtx hscEnv tcg = defaultCtx {queryQualifyName = go}
 
 -- | Suggests a constraint for a declaration for which a constraint is missing.
 suggestConstraint
-  :: Maybe HscEnv -> Maybe TcModuleResult -> ParsedSource -> FileDiagnostic
+  :: DynFlags -> Maybe HscEnv -> Maybe TcModuleResult -> ParsedSource -> FileDiagnostic
   -> [(T.Text, Rewrite)]
-suggestConstraint (Just hscEnv) (Just tmr) ps fd =
-  case printOutputableQualified pprCtx <$> fd ^? fdStructuredMessageL
+suggestConstraint dflags (Just hscEnv) (Just tmr) ps fd = fromMaybe [] $ do
+  report <- fd ^? fdStructuredMessageL
         . _SomeStructuredMessage . msgEnvelopeErrorL . _TcRnMessage
-        . _TcRnSolverReport . _1 . reportContentL . _CouldNotDeducePred of
-    Nothing -> []
-    Just mc ->
-      let parsedSource = if ghcVersion >= GHC910 then ps else makeDeltaAst ps in
-      -- The error site sits in exactly one of the two, so at most one fires.
-      suggestFunctionConstraint parsedSource diag mc
-        ++ suggestInstanceConstraint parsedSource diag mc
+        . _TcRnSolverReport . _1
+  predicate <- report ^? reportContentL . _CouldNotDeducePred
+  let mc = printOutputableQualified pprCtx predicate
+      parsedSource = if ghcVersion >= GHC910 then ps else makeDeltaAst ps
+      validInInstance = validInstanceConstraint dflags (report ^. reportContextL) predicate
+  -- The error site sits in exactly one of the two, so at most one fires.
+  pure $ suggestFunctionConstraint parsedSource diag mc
+      ++ [action | validInInstance, action <- suggestInstanceConstraint parsedSource diag mc]
   where
     pprCtx = scopeAwarePprCtx hscEnv (tmrTypechecked tmr)
     diag = fdLspDiagnostic fd
-suggestConstraint _ _ _ _ = []
+suggestConstraint _ _ _ _ _ = []
+
+-- | Use the instance scope and head size recorded by GHC's constraint solver.
+validInstanceConstraint :: DynFlags -> SolverReportErrCtxt -> Type -> Bool
+validInstanceConstraint dflags context predicate =
+  -- Method checking can introduce an inner InstSkol without binding the
+  -- instance variables. The outer implication binds them.
+  case [(size, skols) | Implic {ic_info = InstSkol IsClsInst size, ic_skols = skols} <- reverse (cec_encl context)] of
+    (headSize, skols) : _ ->
+      -- Variables from the method body cannot be referenced in the instance context.
+      tyCoVarsOfType predicate `subVarSet` mkVarSet skols
+        && (xopt Lang.UndecidableInstances dflags || patersonSmaller headSize emptyVarSet predicate)
+    [] -> False
+  where
+    patersonSmaller headSize bound predType = case classifyPredType predType of
+      EqPred{} -> True
+      IrredPred{} -> fits (pSizeTypeX bound predType)
+      ClassPred cls tys
+        | isCTupleClass cls -> all (patersonSmaller headSize bound) tys
+        | otherwise -> fits (pSizeClassPredX bound cls tys)
+      ForAllPred tvs _ headPred ->
+        patersonSmaller headSize (bound `extendVarSetList` tvs) headPred
+      where
+        fits size = isNothing (ltPatersonSize size headSize)
 
 -- | Suggests a constraint for an instance declaration for which a constraint is missing.
 suggestInstanceConstraint :: ParsedSource -> Diagnostic -> T.Text -> [(T.Text, Rewrite)]
