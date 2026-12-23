@@ -40,6 +40,15 @@ import           GHC.Unit.Module.WholeCoreBindings
 -- https://hub.darcs.net/ross/transformers/issue/86
 deriving instance (Semigroup (m a)) => Semigroup (ReaderT r m a)
 
+#if !MIN_VERSION_ghc(9,9,0)
+-- | So that 'noAnnSrcSpanDP0' and friends from ghc-exactprint can build the
+-- annotation of a node annotated with 'NoEpAnns', like a 'FieldOcc'. GHC only
+-- has the 'Semigroup' instance. From GHC 9.10, 'NoAnn' takes the place of
+-- 'Monoid' there.
+instance Monoid NoEpAnns where
+  mempty = NoEpAnns
+#endif
+
 -- Orphan instances for types from the GHC API.
 instance Show CoreModule where show = unpack . printOutputable
 instance NFData CoreModule where rnf = rwhnf
