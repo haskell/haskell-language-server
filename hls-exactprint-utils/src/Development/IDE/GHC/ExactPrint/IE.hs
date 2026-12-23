@@ -10,15 +10,14 @@ module Development.IDE.GHC.ExactPrint.IE
   , mkTypeWithIE
   ) where
 
-import           Data.Bifunctor                            (first)
+import           Data.Foldable                             (toList)
 import           Data.List.NonEmpty                        (NonEmpty (..))
 import           Development.IDE.GHC.Compat
 import           Development.IDE.GHC.ExactPrint.Annotation (parenthesizeName)
+import           Development.IDE.GHC.ExactPrint.ListItem   (withCommas)
 import           Development.IDE.GHC.Orphans               ()
-import           GHC                                       (DeltaPos (..),
-                                                            LocatedN)
-import           Language.Haskell.GHC.ExactPrint           (addComma, d0, d1,
-                                                            setEntryDP)
+import           GHC                                       (LocatedN)
+import           Language.Haskell.GHC.ExactPrint           (d0, d1, setEntryDP)
 #if MIN_VERSION_ghc(9,11,0)
 import           GHC                                       (EpToken (..))
 #elif MIN_VERSION_ghc(9,9,0)
@@ -68,8 +67,7 @@ mkTypeWithIE parent ctors =
     Nothing
 #endif
   where
-    children = mkIEName c : map (first addComma . mkIEName) cs
-    c :| cs = ctors
+    children = withCommas (map mkIEName (toList ctors))
 
 data WrapKind = WrapPlain | WrapPattern | WrapType
 
