@@ -54,12 +54,14 @@ import           Development.IDE.GHC.Compat.Error                  (TcRnMessage 
                                                                     _CouldNotDeducePred,
                                                                     _TcRnMessage,
                                                                     _TcRnSolverReport,
+                                                                    _TcRnUnneededRecordWildcard,
                                                                     msgEnvelopeErrorL,
                                                                     reportContentL)
 import           Development.IDE.GHC.Compat.Util
 import           Development.IDE.GHC.Error
 import           Development.IDE.GHC.ExactPrint
 import qualified Development.IDE.GHC.ExactPrint                    as E
+import           Development.IDE.GHC.ExactPrint.Annotation         (trailingCommaSpan)
 import           Development.IDE.GHC.Util                          (printOutputable,
                                                                     printOutputableQualified,
                                                                     printRdrName)
@@ -209,6 +211,7 @@ bindingsPluginDescriptor recorder plId = mkExactprintPluginDescriptor recorder $
       wrap suggestReplaceIdentifier
     , wrap suggestImplicitParameter
     , wrap suggestNewDefinition
+    , wrap suggestRemoveRecordWildcard
     , wrap Development.IDE.Plugin.Plugins.AddArgument.plugin
     ]
     plId
@@ -915,6 +918,37 @@ suggestReplaceIdentifier contents Diagnostic{_range=_range,..}
     | renameSuggestions@(_:_) <- extractRenamableTerms _message
         = [ ("Replace with ‘" <> name <> "’", [mkRenameEdit contents _range name]) | name <- renameSuggestions ]
     | otherwise = []
+
+-- | GHC reports the span of the @..@ only. The comma after the last field has to go
+-- too, so its position is taken from the parser's annotation; comments between the
+-- field and the @..@ stay. The parsed module is used rather than the annotated
+-- source, because before GHC 9.10 the latter only has relative positions.
+suggestRemoveRecordWildcard :: ParsedModule -> Maybe T.Text -> FileDiagnostic -> [(T.Text, [TextEdit])]
+suggestRemoveRecordWildcard ParsedModule{pm_parsed_source = ps} (Just contents) fd@FileDiagnostic{fdLspDiagnostic=Diagnostic{_range}}
+  | isUnneededRecordWildcard fd
+  , HsRecFields{rec_flds} : _ <-
+      [ flds | L _ ConPat{pat_args = RecCon flds@HsRecFields{rec_dotdot = Just dotdot}} <- SYB.listify isPat ps
+             , srcSpanToRange (getLoc dotdot) == Just _range ]
+  = [("Remove ..", edits) | Just edits <- [removeDotDot (rec_flds ^? _last)]]
+  where
+    isPat :: LPat GhcPs -> Bool
+    isPat = const True
+
+    removeDotDot Nothing = Just [TextEdit _range ""]
+    removeDotDot (Just (L fieldAnn _)) = do
+      Range{_end = fieldEnd} <- srcSpanToRange (locA fieldAnn)
+      comma <- realSrcSpanToRange <$> trailingCommaSpan fieldAnn
+      Just $ if all (\(_, c) -> isSpace c || c == ',') (between fieldEnd (_start _range))
+        then [TextEdit (Range fieldEnd (_end _range)) ""]
+        else [TextEdit comma "", TextEdit _range ""]
+
+    between from to = takeWhile ((< to) . fst) $ dropWhile ((< from) . fst) $
+                        indexedByPosition (T.unpack contents)
+suggestRemoveRecordWildcard _ _ _ = []
+
+isUnneededRecordWildcard :: FileDiagnostic -> Bool
+isUnneededRecordWildcard =
+  has (fdStructuredMessageL . _SomeStructuredMessage . msgEnvelopeErrorL . _TcRnUnneededRecordWildcard)
 
 suggestNewDefinition :: IdeOptions -> ParsedModule -> Maybe T.Text -> Diagnostic -> [(T.Text, [TextEdit])]
 suggestNewDefinition ideOptions parsedModule contents Diagnostic {_message, _range}
