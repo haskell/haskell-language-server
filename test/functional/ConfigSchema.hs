@@ -3,6 +3,7 @@ module ConfigSchema where
 
 import qualified Data.ByteString.Lazy.Char8 as BS
 import           Data.Char                  (toLower)
+import           Data.Version               (makeVersion)
 import           System.FilePath            ((</>))
 import           System.Process.Extra
 import           Test.Hls
@@ -24,7 +25,7 @@ import           Test.Hls.Command
 -- GHC version that is affected by the config change, or manually add the change to all other golden config files.
 -- Likely, the easiest way is to run CI and apply the generated diffs manually.
 tests :: TestTree
-tests = testGroup "generate schema"
+tests = skipOnGhc9141 $ testGroup "generate schema"
   [ goldenGitDiff "vscode-extension-schema" (vscodeSchemaFp ghcVersion) $ do
       stdout <- readProcess hlsExeCommand ["vscode-extension-schema"] ""
       pure $ BS.pack stdout
@@ -35,6 +36,11 @@ tests = testGroup "generate schema"
     stdout <- readProcess hlsExeCommand ["plugins-custom-config-markdown-reference"] ""
     pure $ BS.pack stdout
   ]
+  where
+    skipOnGhc9141
+      | ghcFullVersion == makeVersion [9, 14, 1] =
+          ignoreTestBecause "we disable because we don't have ormolu on 9.14.1 yet which causes a mismatch with the golden config tests"
+      | otherwise = id
 
 vscodeSchemaFp :: GhcVersion -> FilePath
 vscodeSchemaFp ghcVer = "test" </> "testdata" </> "schema" </> prettyGhcVersion ghcVer </> vscodeSchemaJson

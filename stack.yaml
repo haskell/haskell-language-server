@@ -23,7 +23,7 @@ extra-deps:
   - hiedb-0.8.0.0
   - hie-compat-0.3.1.2
   - implicit-hie-0.1.4.0
-  - hie-bios-0.21.0
+  - hie-bios-0.22.0
   - hw-fingertree-0.1.2.1
   - monad-dijkstra-0.1.1.5
   - retrie-2.0.0
@@ -43,6 +43,7 @@ extra-deps:
   - trial-tomland-0.0.0.0
   - directory-ospath-streaming-0.2.2
   - cabal-add-0.2
+  - tilia-0.3.2.0
 configure-options:
   ghcide:
     - --disable-library-for-ghci
@@ -57,6 +58,9 @@ flags:
   # stan dependencies
   directory-ospath-streaming:
       os-string: false
+  # https://github.com/haskell/haskell-language-server/issues/5232
+  tilia:
+    downloads: false
 
 nix:
   packages: [icu libcxx zlib]

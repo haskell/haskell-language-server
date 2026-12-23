@@ -174,15 +174,16 @@ jobs:
         name: Test hls-splice-plugin
         run: cabal test ${CABAL_ARGS} hls-splice-plugin-tests || cabal test ${CABAL_ARGS} hls-splice-plugin-tests
 
-      - if: matrix.test && matrix.ghc != '9.12' && matrix.ghc != '9.14'
+      - if: matrix.test && !startsWith(matrix.ghc, '9.12') && !startsWith(matrix.ghc, '9.14')
         name: Test hls-stan-plugin
         run: cabal test ${CABAL_ARGS} hls-stan-plugin-tests || cabal test ${CABAL_ARGS} hls-stan-plugin-tests
 
-      - if: matrix.test && matrix.ghc != '9.14'
+      - if: matrix.test && !startsWith(matrix.ghc, '9.14')
         name: Test hls-stylish-haskell-plugin
         run: cabal test ${CABAL_ARGS} hls-stylish-haskell-plugin-tests || cabal test ${CABAL_ARGS} hls-stylish-haskell-plugin-tests
 
-      - if: matrix.test
+      # hls-ormolu-plugin is not buildable on GHC 9.14.2
+      - if: matrix.test && matrix.ghc != '9.14.2'
         name: Test hls-ormolu-plugin
         run: cabal test ${CABAL_ARGS} hls-ormolu-plugin-tests || cabal test ${CABAL_ARGS} hls-ormolu-plugin-tests
 
@@ -191,7 +192,7 @@ jobs:
         run: cabal test ${CABAL_ARGS} hls-fourmolu-plugin-tests || cabal test ${CABAL_ARGS} hls-fourmolu-plugin-tests
 
       # Tilia's ghc-lib-parser only fits the build plan from GHC 9.14 on
-      - if: matrix.test && matrix.ghc == '9.14'
+      - if: matrix.test && startsWith(matrix.ghc, '9.14')
         name: Test hls-tilia-plugin
         run: cabal test ${CABAL_ARGS} hls-tilia-plugin-tests || cabal test ${CABAL_ARGS} hls-tilia-plugin-tests
 
@@ -208,7 +209,7 @@ jobs:
         run: cabal test ${CABAL_ARGS} hls-rename-plugin-tests || cabal test ${CABAL_ARGS} hls-rename-plugin-tests
 
       # Hlint will never work on GHC 9.10
-      - if: matrix.test && matrix.ghc != '9.10' && matrix.ghc != '9.14' && matrix.ghc != '9.10.2'
+      - if: matrix.test && matrix.ghc != '9.10' && !startsWith(matrix.ghc, '9.14') && matrix.ghc != '9.10.2'
         name: Test hls-hlint-plugin test suite
         run: cabal test ${CABAL_ARGS} hls-hlint-plugin-tests || cabal test ${CABAL_ARGS} hls-hlint-plugin-tests
 
@@ -241,11 +242,11 @@ jobs:
         run: cabal test ${CABAL_ARGS} hls-explicit-record-fields-plugin-tests || cabal test ${CABAL_ARGS} hls-explicit-record-fields-plugin-tests
 
       # versions need to be limited since the tests depend on cabal-fmt which only builds with ghc <9.10
-      - if: matrix.test && matrix.ghc != '9.10' && matrix.ghc != '9.12' && matrix.ghc != '9.14' && matrix.ghc != '9.10.2'
+      - if: matrix.test && matrix.ghc != '9.10' && !startsWith(matrix.ghc, '9.12') && !startsWith(matrix.ghc, '9.14') && matrix.ghc != '9.10.2'
         name: Test hls-cabal-fmt-plugin test suite
         run: cabal test ${CABAL_ARGS} hls-cabal-fmt-plugin-tests --flag=isolateCabalfmtTests || cabal test ${CABAL_ARGS} hls-cabal-fmt-plugin-tests --flag=isolateCabalfmtTests
 
-      - if: matrix.test && matrix.ghc != '9.12' && matrix.ghc != '9.14'
+      - if: matrix.test && !startsWith(matrix.ghc, '9.12') && !startsWith(matrix.ghc, '9.14')
         name: Test hls-cabal-gild-plugin test suite
         run: cabal test ${CABAL_ARGS} hls-cabal-gild-plugin-tests --flag=isolateCabalGildTests || cabal test ${CABAL_ARGS} hls-cabal-gild-plugin-tests --flag=isolateCabalGildTests
 
@@ -271,7 +272,7 @@ jobs:
 
       # The plugin tutorial is only compatible with 9.6 and 9.8.
       # No particular reason, just to avoid excessive CPP.
-      - if: matrix.test && matrix.ghc != '9.4' && matrix.ghc != '9.10' && matrix.ghc != '9.12' && matrix.ghc != '9.14' && matrix.ghc != '9.10.2'
+      - if: matrix.test && matrix.ghc != '9.4' && matrix.ghc != '9.10' && !startsWith(matrix.ghc, '9.12') && !startsWith(matrix.ghc, '9.14') && matrix.ghc != '9.10.2'
         name: Compile the plugin-tutorial
         run: cabal build ${CABAL_ARGS} plugin-tutorial
 
@@ -283,7 +284,7 @@ jobs:
         name: Test hls-export-plugin test suite
         run: cabal test ${CABAL_ARGS} hls-export-plugin-tests || cabal test ${CABAL_ARGS} hls-export-plugin-tests
 
-      - if: matrix.test && matrix.ghc == '9.14'
+      - if: matrix.test && startsWith(matrix.ghc, '9.14')
         name: Test hls-case-split-plugin test suite
         run: cabal test ${CABAL_ARGS} hls-case-split-plugin-tests || cabal test ${CABAL_ARGS} hls-case-split-plugin-tests
 

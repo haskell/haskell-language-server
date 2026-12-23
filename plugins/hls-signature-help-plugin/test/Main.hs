@@ -4,6 +4,7 @@
 import           Control.Arrow                            ((>>>))
 import           Data.Text                                (Text)
 import qualified Data.Text                                as T
+import           Data.Version                             (makeVersion)
 import           Development.IDE.Plugin.Completions.Types (PosPrefixInfo (PosPrefixInfo))
 import           Ide.Plugin.SignatureHelp                 (descriptor)
 import           Test.Hls
@@ -237,11 +238,10 @@ main =
             y = f 1 negate
                   ^ ^
           |]
-          ( let typ =
-                  if ghcVersion <= GHC98
-                    then "f :: Integer -> (Num Any => Any -> Any) -> Integer"
-                    else "f :: Integer -> (Num (ZonkAny 0) => ZonkAny 0 -> ZonkAny 0) -> Integer"
-                range = if ghcVersion <= GHC98 then (17, 38) else (17, 58)
+          ( let (typ, range)
+                  | ghcVersion <= GHC98 = ("f :: Integer -> (Num Any => Any -> Any) -> Integer", (17, 38))
+                  | ghcFullVersion >= makeVersion [9, 14, 2] = ("f :: Integer -> (Num b_0 => b_0 -> b_0) -> Integer", (17, 38))
+                  | otherwise = ("f :: Integer -> (Num (ZonkAny 0) => ZonkAny 0 -> ZonkAny 0) -> Integer", (17, 58))
              in [ Nothing,
                   Just $ SimilarSignatureHelp $ SignatureHelp [SignatureInformation "f :: forall a b. Eq a => a -> (Num b => b -> b) -> a" Nothing (Just [ParameterInformation (InR (25, 26)) Nothing, ParameterInformation (InR (31, 46)) Nothing]) (Just (InL 0)), SignatureInformation "f :: Integer -> (Num b => b -> b) -> Integer" Nothing (Just [ParameterInformation (InR (5, 12)) Nothing, ParameterInformation (InR (17, 32)) Nothing]) (Just (InL 0))] (Just 0) (Just (InL 0)),
                   Just $ SimilarSignatureHelp $ SignatureHelp [SignatureInformation "f :: forall a b. Eq a => a -> (Num b => b -> b) -> a" Nothing (Just [ParameterInformation (InR (25, 26)) Nothing, ParameterInformation (InR (31, 46)) Nothing]) (Just (InL 0)), SignatureInformation typ Nothing (Just [ParameterInformation (InR (5, 12)) Nothing, ParameterInformation (InR range) Nothing]) (Just (InL 0))] (Just 0) (Just (InL 0)),

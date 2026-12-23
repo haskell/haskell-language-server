@@ -20,11 +20,6 @@
 | --- | --- | --- | --- |
 | `mode` | Control how type lenses are shown | `Always` | <ul> <li><code>Always</code></li> <li><code>Exported</code></li> <li><code>Diagnostics</code></li> </ul> |
 
-## ormolu
-| Property | Description | Default | Allowed values |
-| --- | --- | --- | --- |
-| `external` | Call out to an external "ormolu" executable, rather than using the bundled library | `False` |  &nbsp;  |
-
 ## rename
 | Property | Description | Default | Allowed values |
 | --- | --- | --- | --- |
