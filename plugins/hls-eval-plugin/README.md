@@ -100,6 +100,8 @@ From any package in scope but currently NOT from modules in the same source dire
 >>> :set -XScopedTypeVariables -XStandaloneDeriving -XDataKinds -XTypeOperators -XExplicitNamespaces
 ```
 
+`:seti` is also supported, and behaves the same as `:set`.
+
 ### Statements and Declarations
 
 Function declarations (optionally introduced by __let__):
