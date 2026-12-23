@@ -1,10 +1,10 @@
 # Eval plugin for the [Haskell Language Server](https://github.com/haskell/haskell-language-server#readme)
 
-The Eval plugin evaluates code inserted in comments.
+The Eval plugin evaluates code inserted in comments, along with top level `IO ()` actions, and top level values that typecheck against configurable "Runner" functions.
 
 This is mainly useful to test and document functions and to quickly evaluate small expressions.
 
-Every line of code to be evaluated is introduced by __>>>__
+Lines of code to be evaluated are introduced by __>>>__
 
 A quick calculation:
 
@@ -313,6 +313,24 @@ prop> \(l::[Int]) -> reverse (reverse l) == l
 ### Multiline Expressions
 
 Multiline expressions are not supported, see https://github.com/haskell/haskell-language-server/issues/1817
+
+# IO Actions
+
+A top-level value of type `IO ()` can be run via a _Run..._ code lens that appears above it. This behaviour can be disabled via the configuration option:
+```json
+"haskell.plugin.eval.config.runIo": false
+```
+
+# Runner Modules
+
+A list of filepaths can be configured via the option:
+```json
+"haskell.plugin.eval.config.runnerFiles": []
+```
+
+For each function exported from `runnerFiles`, a code lens is generated for every top-level value where the result of applying that function is of type `IO ()`. This can be used to generate "per type" runner code lenses.
+
+`runnerFiles` are relative to the workspace root.
 
 # Acknowledgments
 

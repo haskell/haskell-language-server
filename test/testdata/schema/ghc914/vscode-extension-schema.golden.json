@@ -119,6 +119,18 @@
         "scope": "resource",
         "type": "boolean"
     },
+    "haskell.plugin.eval.config.runIo": {
+        "default": true,
+        "markdownDescription": "Enable running `IO` actions",
+        "scope": "resource",
+        "type": "boolean"
+    },
+    "haskell.plugin.eval.config.runnerFiles": {
+        "default": [],
+        "markdownDescription": "Path to a module whose exported functions generate eval lenses",
+        "scope": "resource",
+        "type": "array"
+    },
     "haskell.plugin.explicit-fields.codeActionsOn": {
         "default": true,
         "description": "Enables explicit-fields code actions",

@@ -51,7 +51,9 @@
             "codeLensOn": true,
             "config": {
                 "diff": true,
-                "exception": false
+                "exception": false,
+                "runIo": true,
+                "runnerFiles": []
             }
         },
         "explicit-fields": {
