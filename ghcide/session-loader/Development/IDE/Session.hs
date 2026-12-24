@@ -29,9 +29,7 @@ import           Control.Monad
 import           Control.Monad.Extra                 as Extra
 import           Control.Monad.IO.Class
 import           Control.Monad.Trans.Maybe           (MaybeT (MaybeT, runMaybeT))
-import qualified Crypto.Hash.SHA1                    as H
 import           Data.Aeson                          hiding (Error, Key)
-import qualified Data.ByteString.Base16              as B16
 import qualified Data.ByteString.Char8               as B
 import           Data.Default
 import           Data.Hashable                       hiding (hash)
@@ -109,11 +107,11 @@ import           Text.ParserCombinators.ReadP        (readP_to_S)
 import           Control.Concurrent.STM              (STM, TVar)
 import qualified Control.Monad.STM                   as STM
 import           Control.Monad.Trans.Reader
+import           Development.IDE.GHC.Compat.Index    (UnitIndexCache)
 import qualified Development.IDE.Session.Ghc         as Ghc
 import qualified Development.IDE.Session.OrderedSet  as S
 import qualified Focus
 import qualified StmContainers.Map                   as STM
-import Development.IDE.GHC.Compat.Index (UnitIndexCache)
 
 data Log
   = LogSettingInitialDynFlags
@@ -222,10 +220,10 @@ data SessionLoadingOptions = SessionLoadingOptions
   -- If a 'hie.yaml' is given, use it to load the cradle.
   -- Otherwise, use the provided project root directory to determine the cradle type.
   , loadCradle             :: Recorder (WithPriority Log) -> Maybe FilePath -> FilePath -> IO (HieBios.Cradle Void)
-  -- | Given the project name and a set of command line flags,
+  -- | Given the project root, the unit id and a set of command line flags,
   --   return the path for storing generated GHC artifacts,
   --   or 'Nothing' to respect the cradle setting
-  , getCacheDirs           :: String -> Maybe B.ByteString -> [String] -> IO CacheDirs
+  , getCacheDirs           :: FilePath -> String -> Maybe B.ByteString -> [String] -> IO CacheDirs
   -- | Return the GHC lib dir to use for the 'unsafeGlobalDynFlags'
   , getInitialGhcLibDir    :: Recorder (WithPriority Log) -> FilePath -> IO (Maybe LibDir)
   }
@@ -380,19 +378,20 @@ runWithDb recorder fp = ContT $ \k -> do
             logWith recorder Error $ LogHieDbWriterThreadException f
 
 
+-- | The hiedb of the project at @dir@, inside its cache folder.
+-- See Note [Cache directory layout].
 getHieDbLoc :: FilePath -> IO FilePath
-getHieDbLoc dir = do
-  cDir <- IO.getXdgDirectory IO.XdgCache cacheDir
-  getHieDbLocIn cDir dir
+getHieDbLoc dir = hieDbIn =<< getProjectCacheDir dir
 
 -- | Like 'getHieDbLoc', but roots the database under @base@ instead of
 -- @XDG_CACHE_HOME@.
 getHieDbLocIn :: FilePath -> FilePath -> IO FilePath
-getHieDbLocIn base dir = do
-  let db = intercalate "-" [dirHash, takeBaseName dir, Compat.ghcVersionStr, hiedbDataVersion] <.> "hiedb"
-      dirHash = B.unpack $ B16.encode $ H.hash $ B.pack dir
-  createDirectoryIfMissing True base
-  pure (base </> db)
+getHieDbLocIn base dir = hieDbIn (projectCacheDirIn base dir)
+
+hieDbIn :: FilePath -> IO FilePath
+hieDbIn projectDir = do
+  createDirectoryIfMissing True projectDir
+  pure (projectDir </> intercalate "-" [Compat.ghcVersionStr, hiedbDataVersion] <.> "hiedb")
 
 -- Note [SessionState and batch load]
 -- ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -965,7 +964,7 @@ packageSetup recorder sessionState newEmptyHscEnv (hieYaml, cfp, opts) = do
   -- information about other components loaded into the HscEnv
   -- (unitId, DynFlag, Targets)
   liftIO $ modifyVar (hscEnvs sessionState) $
-    addComponentInfo (cmapWithPrio LogSessionGhc recorder) getCacheDirs cacheDirOpts dep_info newTargetDfs (hieYaml, cfp, opts)
+    addComponentInfo (cmapWithPrio LogSessionGhc recorder) (getCacheDirs rootDir) cacheDirOpts dep_info newTargetDfs (hieYaml, cfp, opts)
 
 {- Note [Modules the build tool has not been told about]
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
