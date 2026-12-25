@@ -18,7 +18,7 @@ The client is responsible for managing your interaction with the server: launchi
 Some clients will even install the server binaries for you!
 
 Common clients include:
-- VSCode (the reference implementation for a LSP client)
+- VSCode (the reference implementation for an LSP client)
 - Emacs, with the `lsp-mode`+`lsp-haskell` or `eglot` packages
 - Vim/neovim, with the builtin LSP support or `coc.vim`
 - Kate

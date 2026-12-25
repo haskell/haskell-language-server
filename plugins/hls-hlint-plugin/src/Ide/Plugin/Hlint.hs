@@ -138,7 +138,7 @@ instance Pretty Log where
     LogShake log -> pretty log
     LogApplying fp res -> "Applying hint(s) for" <+> viaShow fp <> ":" <+> viaShow res
 #if APPLY_REFACT
-    LogGeneratedIdeas fp ideas -> "Generated hlint ideas for for" <+> viaShow fp <> ":" <+> viaShow ideas
+    LogGeneratedIdeas fp ideas -> "Generated hlint ideas for" <+> viaShow fp <> ":" <+> viaShow ideas
 #endif
     LogUsingExtensions fp exts -> "Using extensions for " <+> viaShow fp <> ":" <> line <> indent 4 (pretty exts)
     LogGetIdeas fp -> "Getting hlint ideas for " <+> viaShow fp
@@ -581,13 +581,13 @@ bimapExceptT f g (ExceptT m) = ExceptT (fmap h m) where
 {-# INLINE bimapExceptT #-}
 
 -- ---------------------------------------------------------------------------
--- Apply-refact compatability, documentation copied from upstream apply-refact
+-- Apply-refact compatibility, documentation copied from upstream apply-refact
 -- ---------------------------------------------------------------------------
 
 -- | Apply a set of refactorings as supplied by HLint
 --
 -- This compatibility function abstracts over https://github.com/mpickering/apply-refact/issues/133
--- for backwards compatability.
+-- for backwards compatibility.
 applyRefactorings ::
   -- | FilePath to [GHC's libdir](https://downloads.haskell.org/ghc/latest/docs/users_guide/using.html#ghc-flag---print-libdir).
   --

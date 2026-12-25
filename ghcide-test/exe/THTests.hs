@@ -98,7 +98,7 @@ tests =
 
     -- This test defines a TH value with the meaning "data A = A" in A.hs
     -- Loads and export the template in B.hs
-    -- And checks wether the constructor A can be loaded in C.hs
+    -- And checks whether the constructor A can be loaded in C.hs
     -- This test does not fail when either A and B get manually loaded before C.hs
     -- or when we remove the seemingly unnecessary TH pragma from C.hs
 
