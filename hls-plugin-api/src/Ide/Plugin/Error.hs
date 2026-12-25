@@ -53,7 +53,7 @@ data PluginError
     -- shown by the client to the user via `showWindow`. All uncaught exceptions
     -- will be caught and converted to this error.
     --
-    -- This error will be be converted into an InternalError response code. It
+    -- This error will be converted into an InternalError response code. It
     -- will be logged with Error and takes the highest precedence (1) in being
     -- returned as a response to the client.
     PluginInternalError T.Text

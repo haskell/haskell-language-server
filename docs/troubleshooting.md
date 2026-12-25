@@ -134,7 +134,7 @@ For example:
 - `lsp-mode` has a [troubleshooting page](https://emacs-lsp.github.io/lsp-mode/page/troubleshooting/)
 - The VSCode Haskell extension has a [troubleshooting section](https://github.com/haskell/vscode-haskell#investigating-and-reporting-problems)
 
-Many clients provide diagnostic information about a LSP session.
+Many clients provide diagnostic information about an LSP session.
 In particular, look for a way to get the status of the server, the server stderr, or a log of the messages that the client has sent to the server.
 
 ## Common issues

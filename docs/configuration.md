@@ -66,7 +66,7 @@ Plugins have a generic config to control their behaviour. The schema of such con
     - `haskell.plugin.rename.config.crossModule`, default true: Enables renaming across modules (experimental)
   - `ghcide-completions`:
     - `haskell.plugin.ghcide-completions.config.snippetsOn`, default true: Inserts snippets when using code completions.
-    - `haskell.plugin.ghcide-completions.config.autoExtendOn`, default true: Extends the import list automatically when completing a out-of-scope identifier.
+    - `haskell.plugin.ghcide-completions.config.autoExtendOn`, default true: Extends the import list automatically when completing an out-of-scope identifier.
   - `ghcide-type-lenses`:
     - `haskell.plugin.ghcide-type-lenses.config.mode`, default `always`: Control how type lenses are shown. One of `always`, `exported`, `diagnostics`.
   - `hlint`:
@@ -85,7 +85,7 @@ Settings like this are typically provided by the language-specific LSP client su
 
 A particular client might also have some options of its own, for example to control how the server executable is started.
 
-Settings like this are typically be provided by the language-specific LSP client support for your editor, for example in Emacs by `lsp-haskell`.
+Settings like this are typically provided by the language-specific LSP client support for your editor, for example in Emacs by `lsp-haskell`.
 
 ## Configuring your project build
 
@@ -302,7 +302,7 @@ Neovim is also compatible with the [Vim plugins](#vim).
 
 You can use [Coc](https://github.com/neoclide/coc.nvim), [LanguageClient-neovim](https://github.com/autozimu/LanguageClient-neovim)
 or any other Vim Language server protocol client.
-Coc is recommend since it is the only complete LSP implementation for Vim and offers snippets and floating documentation out of the box.
+Coc is recommended since it is the only complete LSP implementation for Vim and offers snippets and floating documentation out of the box.
 
 #### Coc
 

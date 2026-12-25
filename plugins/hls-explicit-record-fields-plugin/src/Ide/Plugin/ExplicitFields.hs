@@ -492,7 +492,7 @@ renderRecordInfoAsDotdotLabelName _                      = Nothing
 
 -- | Checks if a 'Name' is referenced in the given map of names. The
 -- 'hasNonBindingOcc' check is necessary in order to make sure that only the
--- references at the use-sites are considered (i.e. the binding occurence
+-- references at the use-sites are considered (i.e. the binding occurrence
 -- is excluded). For more information regarding the structure of the map,
 -- refer to the documentation of 'collectNames'.
 referencedIn :: Name -> UniqFM Name [Name] -> Bool

@@ -5,7 +5,7 @@ import           Development.IDE.Core.Shake      (HieDbWriter, IdeAction)
 import           Development.IDE.GHC.Compat.Core (ModuleName, Unit)
 import           Development.IDE.Types.Location  (Uri)
 
--- | Gives a Uri for the module, given the .hie file location and the the module info
+-- | Gives a Uri for the module, given the .hie file location and the module info
 -- The Bool denotes if it is a boot module
 type LookupModule m = FilePath -> ModuleName -> Unit -> Bool -> MaybeT m Uri
 
