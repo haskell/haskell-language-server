@@ -109,11 +109,11 @@ import           Text.ParserCombinators.ReadP        (readP_to_S)
 import           Control.Concurrent.STM              (STM, TVar)
 import qualified Control.Monad.STM                   as STM
 import           Control.Monad.Trans.Reader
+import           Development.IDE.GHC.Compat.Index    (UnitIndexCache)
 import qualified Development.IDE.Session.Ghc         as Ghc
 import qualified Development.IDE.Session.OrderedSet  as S
 import qualified Focus
 import qualified StmContainers.Map                   as STM
-import Development.IDE.GHC.Compat.Index (UnitIndexCache)
 
 data Log
   = LogSettingInitialDynFlags
@@ -434,13 +434,6 @@ handleBatchLoadFailure :: SessionState -> [FilePath] -> IO ()
 handleBatchLoadFailure sessionState files = do
   mapM_ (addErrorLoadingFile sessionState) files
 
--- SBL4
-handleSingleLoadFailure :: SessionState -> FilePath -> IO ()
-handleSingleLoadFailure sessionState file = do
-  addErrorLoadingFile sessionState file
-  atomically $ S.delete file (pendingFiles sessionState)
-  removeCradleFile sessionState file
-
 data SessionState = SessionState
   { loadedFiles  :: !(Var (HashSet FilePath))
   -- ^ Set of files that loaded successfully
@@ -573,16 +566,19 @@ handleSingleFileProcessingError' :: SessionState -> Maybe FilePath -> FilePath -
 handleSingleFileProcessingError' state hieYaml file e = do
   handleSingleFileProcessingError state hieYaml file [renderPackageSetupException file e] mempty
 
--- | Common pattern: Insert file flags, insert file mapping, and remove from pending
+-- | SBL4. Publish the failure and unblock 'lookupOrWaitCache' atomically
+-- so a waiter cannot enqueue the same file again before seeing the error.
 handleSingleFileProcessingError :: SessionState -> Maybe FilePath -> FilePath -> [FileDiagnostic] -> [FilePath] -> SessionM ()
 handleSingleFileProcessingError state hieYaml file diags extraDepFiles = liftIO $ do
   dep <- getDependencyInfo $ maybeToList hieYaml <> extraDepFiles
   let ncfp = toNormalizedFilePath' file
   let flags = ((diags, Nothing), dep)
-  handleSingleLoadFailure state file
+  addErrorLoadingFile state file
+  removeCradleFile state file
   atomically $ do
     insertFileFlags state hieYaml ncfp flags
     insertFileMapping state hieYaml ncfp
+    removeFromPending state file
 
 -- | Get the set of extra files to load based on the current file path.
 --
@@ -801,8 +797,15 @@ getOptionsLoop recorder sessionShake sessionState knownTargetsVar = forever $ do
   logWith recorder Debug (LogGetOptionsLoop file)
 
   hieLoc <- findHieYamlForTarget (filesMap sessionState) file
+  -- A synchronous exception (e.g. from hie-bios) must not kill the loader
+  -- and leave the file in pendingFiles. Allow asynchronous cancellation.
   sessionOpts recorder sessionShake sessionState knownTargetsVar (hieLoc, file)
-    `Safe.catch` handleSingleFileProcessingError' sessionState hieLoc file
+    `Safe.catchAny` \e -> case fromException e of
+      Just err -> handleSingleFileProcessingError' sessionState hieLoc file err
+      Nothing -> do
+        let msg = "Failed to load session: " <> T.pack (displayException e)
+            diag = ideErrorWithSource (Just "cradle") (Just DiagnosticSeverity_Error) (toNormalizedFilePath' file) msg Nothing
+        handleSingleFileProcessingError sessionState hieLoc file [diag] []
 
 findHieYamlForTarget :: FilesMap -> FilePath -> SessionM (Maybe FilePath)
 findHieYamlForTarget filesMapping file = do

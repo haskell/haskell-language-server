@@ -64,7 +64,11 @@ tests = testGroup "cradle"
   [ testGroup "whole project"
     [ testGroup "dependencies" [sessionDepsArePickedUp wholeProjectConf]
     , testGroup "ignore-fatal" [ignoreFatalWarning wholeProjectConf]
-    , testGroup "loading" [loadCradleOnlyOnce wholeProjectConf, retryFailedCradle wholeProjectConf]
+    , testGroup "loading"
+        [ loadCradleOnlyOnce wholeProjectConf
+        , retryFailedCradle wholeProjectConf
+        , retryCradleException
+        ]
     , testGroup "regression.batch" (batchLoadRegressionTests wholeProjectConf)
     , testGroup "cross-cradle" [crossCradleBatchIsolationTest wholeProjectConf]
     , testGroup "multi"   (multiTests wholeProjectConf "multi")
@@ -133,6 +137,19 @@ retryFailedCradle conf = testWithDummyPluginEmpty' "retry failed" $ \dir -> do
   WaitForIdeRuleResult {..} <- waitForAction "TypeCheck" doc
   liftIO $ "No joy after fixing the cradle" `assertBool` ideResultSuccess
 
+-- Invalid YAML makes hie-bios throw while loading the cradle, before it
+-- can return a CradleFail. The session loader must still serve later requests.
+retryCradleException :: TestTree
+retryCradleException = testWithDummyPluginEmpty' "retry after cradle exception" $ \dir -> do
+  setComponentsLoadingPreference wholeProjectConf
+  let hiePath = dir </> "hie.yaml"
+  liftIO $ atomicFileWriteStringUTF8 hiePath "cradle: ["
+  doc <- createDoc "A.hs" "haskell" "module A where"
+  expectDiagnostics [("A.hs", [(DiagnosticSeverity_Error, (0,0), "Failed to load session", Nothing)])]
+
+  liftIO $ atomicFileWriteStringUTF8 hiePath "cradle: {direct: {arguments: []}}"
+  notifyHieYamlChanged dir
+  assertTypeCheckSuccess doc "A should typecheck after fixing hie.yaml"
 
 cradleLoadedMessage :: Session FromServerMessage
 cradleLoadedMessage = satisfy $ \case
