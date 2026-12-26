@@ -11,6 +11,8 @@ import           Development.IDE                   (FileDiagnostic (..),
                                                     printOutputable)
 import           Development.IDE.GHC.Compat        hiding (vcat)
 import           Development.IDE.GHC.Compat.Error
+import           Development.IDE.GHC.Util          (printOutputableOneLine,
+                                                    printOutputableQualifiedOneLine)
 import           Development.IDE.Types.Diagnostics (_SomeStructuredMessage)
 import           GHC.Tc.Errors.Types               (ErrInfo (..))
 import           Language.LSP.Protocol.Types       (Diagnostic (..),
@@ -25,9 +27,32 @@ suggestFillTypeWildcard diag@FileDiagnostic{fdLspDiagnostic = Diagnostic {..}}
 -- Foo.hs:3:8: error:
 --     * Found type wildcard `_' standing for `p -> p1 -> p'
     | isWildcardDiagnostic diag
-    , typeSignature <- extractWildCardTypeSignature diag =
+    , typeSignature <- extractWildCardTypeSignature printType diag =
         [("Use type signature: ‘" <> typeSignature <> "’", TextEdit _range typeSignature)]
     | otherwise = []
+  where
+    -- The type is inserted where the wildcard was, so it must fit on one line,
+    -- and it must name things the way the module has them in scope.
+    printType :: Type -> T.Text
+    printType = maybe printOutputableOneLine printOutputableQualifiedOneLine (diagPprCtx diag)
+
+-- | The context GHC used to print the diagnostic, which qualifies names the way
+-- they are imported in the module. Names that are not in scope at all are left
+-- unqualified, so that their import can be added by another code action.
+diagPprCtx :: FileDiagnostic -> Maybe PrintUnqualified
+diagPprCtx diag = do
+    envelope <- diag ^? fdStructuredMessageL . _SomeStructuredMessage
+    let ctx = errMsgContext envelope
+#if MIN_VERSION_ghc(9,13,0)
+        qualify mdl hint occ = inScopeOnly (queryQualifyName ctx mdl hint occ)
+#else
+        qualify mdl occ = inScopeOnly (queryQualifyName ctx mdl occ)
+#endif
+    Just ctx {queryQualifyName = qualify}
+  where
+    inScopeOnly NameNotInScope1 = NameUnqual
+    inScopeOnly NameNotInScope2 = NameUnqual
+    inScopeOnly q               = q
 
 isWildcardDiagnostic :: FileDiagnostic -> Bool
 isWildcardDiagnostic =
@@ -53,12 +78,12 @@ diagReportHoleError diag = do
 -- Inferring when parentheses are actually needed around the type signature would
 -- require understanding both the precedence of the context of the hole and of
 -- the signature itself. Inserting them (almost) unconditionally is ugly but safe.
-extractWildCardTypeSignature :: FileDiagnostic -> T.Text
-extractWildCardTypeSignature diag =
+extractWildCardTypeSignature :: (Type -> T.Text) -> FileDiagnostic -> T.Text
+extractWildCardTypeSignature printType diag =
     case hole_ty <$> diagReportHoleError diag of
         Just ty
-            | isTopLevel || not (isApp ty) || enclosed ty -> printOutputable ty
-            | otherwise -> "(" <> printOutputable ty <> ")"
+            | isTopLevel || not (isApp ty) || enclosed ty -> printType ty
+            | otherwise -> "(" <> printType ty <> ")"
         Nothing -> error "GHC provided invalid type"
     where
         isTopLevel :: Bool
