@@ -224,12 +224,8 @@ codeActionResolveProvider ideState pId ca uri uid = do
   record <- handleMaybe PluginStaleResolve $ IntMap.lookup uid crCodeActionResolve
   -- We should never fail to render
   rendered <- handleMaybe (PluginInternalError "Failed to render") $ renderRecordInfoAsTextEdit nameMap pprCtx record
-  let shouldInsertNamedFieldPuns (RecordInfoApp _ _) = False
-      shouldInsertNamedFieldPuns _                   = True
-      whenMaybe True x  = x
-      whenMaybe False _ = Nothing
-      edits = [rendered]
-              <> maybeToList (whenMaybe (shouldInsertNamedFieldPuns record) (pragmaEdit enabledExtensions pragma))
+  let edits = [rendered]
+              <> maybeToList (punsPragmaEdit nameMap enabledExtensions pragma record)
   pure $ ca & L.edit ?~ mkWorkspaceEdit edits
   where
     mkWorkspaceEdit ::[TextEdit] -> WorkspaceEdit
@@ -261,7 +257,7 @@ inlayHintDotdotProvider _ state pId InlayHintParams {_textDocument = TextDocumen
      mkInlayHint CRR {enabledExtensions, nameMap} pragma pprCtx pm (defnLocs, record) =
        let range = recordInfoToDotDotRange record
            textEdits = maybeToList (renderRecordInfoAsTextEdit nameMap pprCtx record)
-                    <> maybeToList (pragmaEdit enabledExtensions pragma)
+                    <> maybeToList (punsPragmaEdit nameMap enabledExtensions pragma record)
            names = renderRecordInfoAsDotdotLabelName record
        in do
          currentEnd <- range >>= toCurrentPosition pm . _end
@@ -356,6 +352,18 @@ pragmaEdit :: [Extension] -> NextPragmaInfo -> Maybe TextEdit
 pragmaEdit exts pragma = if NamedFieldPuns `elem` exts
                   then Nothing
                   else Just $ insertNewPragma pragma NamedFieldPuns
+
+-- | The 'NamedFieldPuns' pragma for an expanded record, unless the expansion
+-- writes no field puns, e.g. @Foo{..}@ that binds nothing used becomes @Foo{}@.
+punsPragmaEdit :: UniqFM Name [Name] -> [Extension] -> NextPragmaInfo -> RecordInfo -> Maybe TextEdit
+punsPragmaEdit names exts pragma record
+  | expandsToPuns record = pragmaEdit exts pragma
+  | otherwise            = Nothing
+  where
+    expandsToPuns (RecordInfoPat _ (ConPat _ _ (RecCon flds))) = not (null (usedPuns patFieldName names flds))
+    expandsToPuns (RecordInfoCon _ (RecordCon _ _ flds))       = not (null (usedPuns (const Nothing) emptyUFM flds))
+    expandsToPuns RecordInfoApp{}                              = False
+    expandsToPuns _                                            = True
 
 
 collectRecordsRule :: Recorder (WithPriority Log) -> Rules ()
@@ -512,10 +520,12 @@ preprocessRecordPat
   => UniqFM Name [Name]
   -> HsRecFields p (LPat p)
   -> HsRecFields p (LPat p)
-preprocessRecordPat = preprocessRecord (fmap varName . getFieldName . unLoc)
-  where getFieldName x = case unLoc (hfbRHS x) of
-          VarPat _ x' -> Just $ unLoc x'
-          _           -> Nothing
+preprocessRecordPat = preprocessRecord patFieldName
+
+patFieldName :: LocatedA (HsRecField GhcTc (LPat GhcTc)) -> Maybe Name
+patFieldName x = case unLoc (hfbRHS (unLoc x)) of
+  VarPat _ x' -> Just $ varName (unLoc x')
+  _           -> Nothing
 
 -- No need to check the name usage in the record construction case
 preprocessRecordCon :: HsRecFields (GhcPass c) arg -> HsRecFields (GhcPass c) arg
@@ -545,18 +555,27 @@ preprocessRecord
   -> HsRecFields p arg
 preprocessRecord getName names flds = flds { rec_dotdot = Nothing , rec_flds = rec_flds' }
   where
-    no_pun_count = fromMaybe (length (rec_flds flds)) (recDotDot flds)
     -- Field binds of the explicit form (e.g. `{ a = a' }`) should be
-    -- left as is, hence the split.
-    (no_puns, puns) = splitAt no_pun_count (rec_flds flds)
+    -- left as is.
+    no_puns = take (fromMaybe (length (rec_flds flds)) (recDotDot flds)) (rec_flds flds)
+    rec_flds' = no_puns <> usedPuns getName names flds
+
+-- | The fields a record wildcard expands to, as field puns. Unused fields are
+-- filtered out so that they don't end up in the expanded form.
+usedPuns
+  :: p ~ GhcPass c
+  => (LocatedA (HsRecField p arg) -> Maybe Name)
+  -> UniqFM Name [Name]
+  -> HsRecFields p arg
+  -> [LocatedA (HsRecField p arg)]
+usedPuns getName names flds = filterReferenced getName names puns'
+  where
+    no_pun_count = fromMaybe (length (rec_flds flds)) (recDotDot flds)
+    puns = drop no_pun_count (rec_flds flds)
     -- `hsRecPun` is set to `True` in order to pretty-print the fields as field
     -- puns (since there is similar mechanism in the `Outputable` instance as
     -- explained above).
     puns' = map (mapLoc (\fld -> fld { hfbPun = True })) puns
-    -- Unused fields are filtered out so that they don't end up in the expanded
-    -- form.
-    punsUsed = filterReferenced getName names puns'
-    rec_flds' = no_puns <> punsUsed
 
 processRecordFlds
   :: p ~ GhcPass c
