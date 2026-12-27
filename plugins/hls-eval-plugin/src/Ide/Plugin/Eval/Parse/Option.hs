@@ -26,9 +26,25 @@ langOptions =
   left errorBundlePretty
   . parse (space *> languageOpts <* eof) ""
 
+{- |
+Extract the flags of a @:set@ or @:seti@ command.
+
+In GHCi, @:seti@ differs from @:set@ in that its flags do not apply to modules
+loaded afterwards. We do not load modules while evaluating, so we treat both
+commands the same. This includes package flags, which GHCi refuses in @:seti@.
+
+>>> parseSetFlags ":set -XLambdaCase"
+Just "-XLambdaCase"
+
+>>> parseSetFlags ":seti -XLambdaCase"
+Just "-XLambdaCase"
+
+>>> parseSetFlags ":settings -XLambdaCase"
+Nothing
+-}
 parseSetFlags :: String -> Maybe String
 parseSetFlags = parseMaybe
-    (hspace *> chunk ":set"
+    (hspace *> chunk ":set" *> optional (char 'i')
         *> hspace1 *> takeRest
         :: Parsec Void String String
     )

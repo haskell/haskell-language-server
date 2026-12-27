@@ -127,6 +127,9 @@ tests =
   , testCase ":set -fprint-explicit-foralls works" $ do
       evalInFile "T8.hs" "-- >>> :t id" "-- id :: a -> a"
       evalInFile "T8.hs" "-- >>> :set -fprint-explicit-foralls\n-- >>> :t id" "-- id :: forall a. a -> a"
+  , testCase ":seti accepts ghci flags" $
+      evalInFile "T8.hs" "-- >>> :seti -fprint-explicit-foralls\n-- >>> :t id" "-- id :: forall a. a -> a"
+  , goldenWithEval ":seti in the setup section applies to the whole module" "TSeti" "hs"
   , goldenWithEval "The default language extensions for the eval plugin are the same as those for ghci" "TSameDefaultLanguageExtensionsAsGhci" "hs"
   , goldenWithEval "Support IO expressions (stdout), capture and show stdout output" "TIOStdout" "hs"
   , goldenWithEval "Support IO expressions (stderr), capture and show stderr output" "TIOStderr" "hs"
