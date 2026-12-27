@@ -46,7 +46,7 @@ diagPprCtx diag = do
 #if MIN_VERSION_ghc(9,13,0)
         qualify mdl hint occ = inScopeOnly (queryQualifyName ctx mdl hint occ)
 #else
-        qualify mdl occ = inScopeOnly (queryQualifyName ctx mdl occ)
+        qualify mdl occ      = inScopeOnly (queryQualifyName ctx mdl occ)
 #endif
     Just ctx {queryQualifyName = qualify}
   where
@@ -114,10 +114,10 @@ diagErrInfoContext diag = do
                 . _TcRnMessageWithInfo
     let TcRnMessageDetailed err _ = detailedMsg
 #if MIN_VERSION_ghc(9,13,0)
-        ErrInfo errInfoCtx _ _ = err
+    let ErrInfo errInfoCtx _ _ = err
     Just (printOutputable (vcat $ map pprErrCtxtMsg errInfoCtx))
 #else
-        ErrInfo errInfoCtx _ = err
+    let ErrInfo errInfoCtx _ = err
     Just (printOutputable errInfoCtx)
 #endif
 
