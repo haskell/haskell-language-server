@@ -13,6 +13,7 @@ import           Data.List.Extra
 import           Data.String                                  (IsString (fromString))
 import qualified Data.Text                                    as T
 import           Development.IDE.Core.FileStore               (getModTime)
+import qualified Development.IDE.GHC.Compat                   as Compat
 import           Development.IDE.Import.DependencyInformation (DependencyInformation (..),
                                                                FilePathId (..),
                                                                PathIdMap (..),
@@ -21,6 +22,10 @@ import           Development.IDE.Import.DependencyInformation (DependencyInforma
 import           Development.IDE.Import.FindImports           (ArtifactsLocation (..))
 import qualified Development.IDE.Plugin.HLS.GhcIde            as Ghcide
 import qualified Development.IDE.Types.Diagnostics            as Diagnostics
+import           Development.IDE.Types.Exports                (ExportsMap (..),
+                                                               IdentInfo (..),
+                                                               exportsMapFromIdents,
+                                                               updateExportsMap)
 import           Development.IDE.Types.Location
 import qualified FuzzySearch
 import           GHC.Unit.Module.Env                          (emptyModuleEnv)
@@ -48,12 +53,17 @@ import           Test.Hls.FileSystem
 import           Test.Tasty
 import           Test.Tasty.ExpectedFailure
 import           Test.Tasty.HUnit
+import           Test.Tasty.QuickCheck                        (forAll,
+                                                               sublistOf,
+                                                               testProperty,
+                                                               (===))
 import           Text.Printf                                  (printf)
 
 tests :: TestTree
 tests = do
   testGroup "Unit"
-     [ testCase "empty file path does NOT work with the empty String literal" $
+     [ exportsMapTests
+     , testCase "empty file path does NOT work with the empty String literal" $
          uriToFilePath' (fromNormalizedUri $ filePathToUri' "") @?= Just "."
      , testCase "empty file path works using toNormalizedFilePath'" $
          uriToFilePath' (fromNormalizedUri $ filePathToUri' (toNormalizedFilePath' "")) @?= Just ""
@@ -157,3 +167,21 @@ findResolution_us delay_us = withTempFile $ \f -> withTempFile $ \f' -> do
     t <- getModTime f
     t' <- getModTime f'
     if t /= t' then return delay_us else findResolution_us (delay_us * 10)
+
+exportsMapTests :: TestTree
+exportsMapTests =
+  testProperty "updateExportsMap gives the map rebuilt from the updated exports" $
+    forAll (sublistOf idents) $ \old -> forAll (sublistOf idents) $ \new ->
+      let isUpdated i = identModuleName i `elem` map identModuleName new
+          rebuilt = filter (not . isUpdated) old ++ new
+      in contents (updateExportsMap (exportsMapFromIdents old) (exportsMapFromIdents new))
+           === contents (exportsMapFromIdents rebuilt)
+  where
+    -- Few names and modules, so that names are often exported by several modules.
+    names = ["a", "b", "c"]
+    modules = ["A", "B", "C"]
+    idents = [IdentInfo (Compat.mkVarOcc n) Nothing (Compat.mkModuleName m) | n <- names, m <- modules]
+    contents exports =
+      ( [Compat.lookupOccEnv (getExportsMap exports) (Compat.mkVarOcc n) | n <- names]
+      , [Compat.lookupUFM (getModuleExportsMap exports) (Compat.mkModuleName m) | m <- modules]
+      )

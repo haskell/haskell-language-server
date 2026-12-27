@@ -33,6 +33,8 @@ tests = testGroup "tilia"
         formatDoc doc formattingOptions
     , goldenWithTilia "takes fixities from a package the component cannot import" "Arithmetic" "formatted" $ \doc ->
         formatDoc doc formattingOptions
+    , goldenWithTilia "takes the Prelude's fixities on a request after the first" "Dollar" "formatted" $ \doc ->
+        formatDoc doc formattingOptions >> formatDoc doc formattingOptions
     , goldenWithTilia "leaves alone a module it declines" "Declined" "formatted" $ \doc ->
         formatDoc doc formattingOptions
     , testCase "says why a module could not be formatted" $

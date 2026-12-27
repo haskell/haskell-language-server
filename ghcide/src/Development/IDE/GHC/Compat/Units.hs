@@ -9,6 +9,7 @@ module Development.IDE.GHC.Compat.Units (
     getUnitName,
     explicitUnits,
     preloadClosureUs,
+    homeUnitDependencies,
     listVisibleModuleNames,
     LookupResult(..),
     lookupModuleWithSuggestions,
@@ -67,13 +68,16 @@ import qualified GHC.Unit.Info                         as UnitInfo
 import           GHC.Unit.State                        (LookupResult, UnitInfo,
                                                         UnitInfoMap,
                                                         UnitState (unitInfoMap),
-                                                        lookupUnit', mkUnit,
-                                                        unitDepends,
+                                                        mkUnit, unitDepends,
                                                         unitExposedModules,
                                                         unitPackageNameString,
                                                         unitPackageVersion)
 import qualified GHC.Unit.State                        as State
 import           GHC.Unit.Types
+
+#if MIN_VERSION_ghc(9,14,2)
+import           Development.IDE.GHC.Compat.Index
+#endif
 
 #if MIN_VERSION_ghc(9,13,0)
 import qualified Data.Set                              as Set
@@ -81,7 +85,6 @@ import           GHC.Unit.Home.Graph
 import           GHC.Unit.Home.PackageTable            (emptyHomePackageTable)
 import           GHC.Unit.Module.Graph                 (emptyMG)
 #endif
-
 
 type PreloadUnitClosure = UniqSet UnitId
 
@@ -93,8 +96,15 @@ createUnitEnvFromFlags unitDflags = do
 #if MIN_VERSION_ghc(9,13,0)
   let mkEntry dflags = do
         hpt <- emptyHomePackageTable
-        let us = State.emptyUnitState -- placeholder UnitState
-        pure (homeUnitId_ dflags, mkHomeUnitEnv us Nothing dflags hpt Nothing)
+        let
+            us = State.emptyUnitState -- placeholder UnitState
+            hue =
+                mkHomeUnitEnv us
+#if !MIN_VERSION_ghc(9,14,2)
+                    Nothing
+#endif
+                    dflags hpt Nothing
+        pure (homeUnitId_ dflags, hue)
   unitEnvList <- mapM mkEntry (NE.toList unitDflags)
   pure $ unitEnv_new (Map.fromList unitEnvList)
 #else
@@ -110,19 +120,31 @@ initUnits unitDflags env = do
   initial_home_graph <- createUnitEnvFromFlags (dflags0 NE.:| unitDflags)
   let home_units = unitEnv_keys initial_home_graph
   home_unit_graph <- forM initial_home_graph $ \homeUnitEnv -> do
-    let cached_unit_dbs = homeUnitEnv_unit_dbs homeUnitEnv
+    let
         dflags = homeUnitEnv_dflags homeUnitEnv
         old_hpt = homeUnitEnv_hpt homeUnitEnv
 
-    (dbs,unit_state,home_unit,mconstants) <- State.initUnits (hsc_logger env) dflags cached_unit_dbs home_units
+    (
+#if !MIN_VERSION_ghc(9, 14, 2)
+        dbs,
+#endif
+        unit_state,home_unit,mconstants) <- State.initUnits (hsc_logger env) dflags
+#if MIN_VERSION_ghc(9, 14, 2)
+            (hscUIC env)
+#else
+            Nothing
+#endif
+            home_units
 
     updated_dflags <- DynFlags.updatePlatformConstants dflags mconstants
     pure HomeUnitEnv
       { homeUnitEnv_units = unit_state
-      , homeUnitEnv_unit_dbs = Just dbs
       , homeUnitEnv_dflags = updated_dflags
       , homeUnitEnv_hpt = old_hpt
       , homeUnitEnv_home_unit = Just home_unit
+#if !MIN_VERSION_ghc(9, 14, 2)
+      , homeUnitEnv_unit_dbs = Just dbs
+#endif
       }
 
   let dflags1 = homeUnitEnv_dflags $ unitEnv_lookup (homeUnitId_ dflags0) home_unit_graph
@@ -135,9 +157,20 @@ initUnits unitDflags env = do
 #if MIN_VERSION_ghc(9,13,0)
         , ue_module_graph    = emptyMG
 #endif
+#if MIN_VERSION_ghc(9,14,2)
+        , ue_uic = hscUIC env
+#endif
         }
   pure $ hscSetFlags dflags1 $ hscSetUnitEnv unit_env env
 
+
+lookupUnit' :: Bool -> UnitState -> Unit -> Maybe UnitInfo
+lookupUnit' b us u =
+#if MIN_VERSION_ghc(9,14,2)
+    State.lookupUnit' b (unitInfoMap us) u
+#else
+    State.lookupUnit' b (unitInfoMap us) (State.preloadClosure us) u
+#endif
 
 explicitUnits :: UnitState -> [Unit]
 explicitUnits ue =
@@ -167,7 +200,8 @@ lookupUnit :: HscEnv -> Unit -> Maybe UnitInfo
 lookupUnit env pid = State.lookupUnit (unitState env) pid
 
 preloadClosureUs :: HscEnv -> PreloadUnitClosure
-preloadClosureUs = State.preloadClosure . unitState
+-- See: https://gitlab.haskell.org/ghc/ghc/-/merge_requests/16108
+preloadClosureUs = const emptyUniqSet
 
 unitHaddockInterfaces :: UnitInfo -> [FilePath]
 unitHaddockInterfaces =
@@ -176,6 +210,14 @@ unitHaddockInterfaces =
 -- ------------------------------------------------------------------
 -- Backwards Compatible UnitState
 -- ------------------------------------------------------------------
+
+homeUnitDependencies :: UnitState -> [UnitId]
+homeUnitDependencies =
+#if MIN_VERSION_ghc(9, 14, 2)
+    Set.toList . State.homeUnitDepends
+#else
+    State.homeUnitDepends
+#endif
 
 -- ------------------------------------------------------------------
 -- Patterns and helpful definitions

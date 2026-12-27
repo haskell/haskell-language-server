@@ -1838,6 +1838,19 @@ suggestImportTests = testGroup "suggest import actions"
     ]
   -- TODO: Importing pattern synonyms is unsupported
   , test False [] "k (Some x) = x" [] "import B (pattern Some)"
+  , testSession "suggest every module exporting a name after opening them one at a time" $ do
+      let exporting m = T.unlines ["module " <> m <> " where", "shared :: Int", "shared = 1"]
+      docA <- createDoc "ExportA.hs" "haskell" (exporting "ExportA")
+      waitForKickDone
+      closeDoc docA
+      _ <- createDoc "ExportB.hs" "haskell" (exporting "ExportB")
+      waitForKickDone
+      doc <- createDoc "Use.hs" "haskell" $ T.unlines ["module Use where", "usage :: Int", "usage = shared"]
+      _ <- waitForDiagnostics
+      actions <- getCodeActions doc (Range (Position 2 0) (Position 2 maxBound))
+      let titles = [_title | InR CodeAction{_title} <- actions]
+      liftIO $ filter (`elem` titles) ["import ExportA (shared)", "import ExportB (shared)"]
+        @?= ["import ExportA (shared)", "import ExportB (shared)"]
   ]
   where
     test = test' False

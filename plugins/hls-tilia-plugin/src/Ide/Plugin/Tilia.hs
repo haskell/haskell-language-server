@@ -30,7 +30,7 @@ import           Development.IDE.Core.Compile       (setNonHomeFCHook)
 import           Development.IDE.Core.PluginUtils   (mkFormattingHandlers)
 import           Development.IDE.Import.FindImports (ModuleToFilenames (..))
 import           GHC.Data.Maybe                     (MaybeErr (Succeeded))
-import           GHC.Driver.Env                     (HscEnv,
+import           GHC.Driver.Env                     (HscEnv, hsc_HUG,
                                                      hsc_all_home_unit_ids,
                                                      hsc_dflags, hsc_units)
 import           GHC.Driver.Session                 (FlagSpec (..), homeUnitId_,
@@ -51,6 +51,8 @@ import           GHC.Types.PkgQual                  (PkgQual (NoPkgQual))
 import           GHC.Types.Unique.Map               (lookupUniqMap)
 import           GHC.Unit.Finder                    (FindResult (Found),
                                                      findImportedModule)
+import           GHC.Unit.Home.Graph                (lookupHug)
+import           GHC.Unit.Home.ModInfo              (hm_iface)
 import           GHC.Unit.Info                      (unitPackageNameString,
                                                      unitPackageVersion)
 import           GHC.Unit.Module                    (Definite (..),
@@ -60,10 +62,8 @@ import           GHC.Unit.Module                    (Definite (..),
                                                      moduleNameString)
 import           GHC.Unit.Module.ModIface           (ModIface, mi_exports,
                                                      mi_fixities, mi_module)
-import           GHC.Unit.State                     (LookupResult (..),
-                                                     explicitUnits,
-                                                     lookupModuleWithSuggestions,
-                                                     lookupUnit)
+import           GHC.Unit.State                     (LookupResult (..))
+import qualified GHC.Unit.State                     as State
 import           GHC.Utils.Outputable               (text)
 import           Ide.Plugin.Error                   (PluginError (PluginInternalError, PluginInvalidParams))
 import           Ide.PluginUtils                    (makeDiffTextEdit)
@@ -158,8 +158,8 @@ compiledIn ideState fp env =
     , compiledPackages =
         Map.fromList
           [ (T.pack (unitPackageNameString info), unitPackageVersion info)
-          | (unit, _) <- explicitUnits units
-          , Just info <- [lookupUnit units unit]
+          | (unit, _) <- State.explicitUnits units
+          , Just info <- [State.lookupUnit units unit]
           ]
     , compiledInterface = interfaceIn ideState fp env
     }
@@ -187,17 +187,15 @@ interfaceIn ideState fp env name =
   fmap (either (const Nothing) id) . tryAny $
     firstJustM
       id
-      [ firstJustM loaded inSession
+      [ firstJustM inSession (Set.toList (hsc_all_home_unit_ids env))
       , compiledNow
       , firstJustM loaded =<< inPackages
       ]
   where
     env' = setNonHomeFCHook env
     modName = mkModuleName (T.unpack name)
-    inSession =
-      [ mkModule (RealUnit (Definite unit)) modName
-      | unit <- Set.toList (hsc_all_home_unit_ids env)
-      ]
+    inSession unit =
+      fmap (interfaceOf . hm_iface) <$> lookupHug (hsc_HUG env) unit modName
     compiledNow = runAction "Tilia" ideState $
       use GetModulesPaths fp >>= \case
         Just paths
@@ -213,10 +211,19 @@ interfaceIn ideState fp env name =
       visible <- findImportedModule env' modName NoPkgQual
       pure $
         [m | Found _ m <- [visible]]
-          <> case lookupModuleWithSuggestions (hsc_units env) modName NoPkgQual of
+          <> case State.lookupModuleWithSuggestions (hsc_units env) modName NoPkgQual of
             LookupFound m _ -> [m]
             LookupMultiple ms -> fmap fst ms
-            LookupHidden inHiddenUnits hidden -> fmap fst (inHiddenUnits <> hidden)
+            LookupHidden inHiddenUnits hidden ->
+              let
+                hiddenModules =
+#if MIN_VERSION_ghc(9, 14, 2)
+                  [ mkModule (RealUnit $ Definite $ State.unitId unitInfo) modName | unitInfo <- inHiddenUnits ]
+#else
+                  fmap fst inHiddenUnits
+#endif
+              in
+                hiddenModules ++ fmap fst hidden
             _ -> []
     loaded m =
       initIfaceLoad env' (loadInterface (text "Tilia") m ImportBySystem)
