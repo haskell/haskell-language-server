@@ -4,14 +4,7 @@
 -- | Version-agnostic primitives for ghc-exactprint annotations, shared by the
 -- refactor and export plugins.
 module Development.IDE.GHC.ExactPrint.Annotation
-  ( isCommaAnn
-  , trailingAnns
-  , overTrailingAnns
-  , removeTrailingCommaAnn
-  , ensureTrailingComma
-  , withTrailingComma
-  , withCommas
-  , modifyAnns
+  ( modifyAnns
   , addParens
   , parenthesizeName
   , noAnnSrcSpanDP
@@ -27,67 +20,22 @@ import           Development.IDE.GHC.Compat
 import           Development.IDE.GHC.Orphans     ()
 import           GHC                             (LocatedN)
 #if MIN_VERSION_ghc(9,11,0)
-import           GHC                             (DeltaPos (..), EpAnn (..),
-                                                  EpToken (..),
-                                                  NameAdornment (..), NoAnn,
-                                                  SrcSpanAnnA, TrailingAnn (..))
+import           GHC                             (EpAnn (..), EpToken (..),
+                                                  NameAdornment (..), NoAnn)
 #elif MIN_VERSION_ghc(9,9,0)
-import           GHC                             (DeltaPos (..), EpAnn (..),
-                                                  NameAdornment (..), NoAnn,
-                                                  SrcSpanAnnA, TrailingAnn (..))
+import           GHC                             (EpAnn (..),
+                                                  NameAdornment (..), NoAnn)
 #else
 import           GHC                             (Anchor (..),
                                                   AnchorOperation (..),
-                                                  DeltaPos (..), EpAnn (..),
+                                                  EpAnn (..),
                                                   NameAdornment (NameParens),
-                                                  SrcSpanAnn' (..), SrcSpanAnnA,
-                                                  TrailingAnn (..),
+                                                  SrcSpanAnn' (..),
                                                   emptyComments, realSrcSpan)
 import           GHC.Types.SrcLoc                (generatedSrcSpan)
 #endif
-import           Language.Haskell.GHC.ExactPrint (addComma, d0)
+import           Language.Haskell.GHC.ExactPrint (d0)
 import qualified Language.Haskell.GHC.ExactPrint as EP
-
-isCommaAnn :: TrailingAnn -> Bool
-isCommaAnn AddCommaAnn{} = True
-isCommaAnn _             = False
-
-trailingAnns :: SrcSpanAnnA -> [TrailingAnn]
-#if MIN_VERSION_ghc(9,9,0)
-trailingAnns (EpAnn _ (AnnListItem as) _) = as
-#else
-trailingAnns sa = case ann sa of
-  EpAnn _ (AnnListItem as) _ -> as
-  _                          -> []
-#endif
-
--- | Map over an item's trailing annotations, hiding the version-specific 'AnnListItem' shape.
-overTrailingAnns :: ([TrailingAnn] -> [TrailingAnn]) -> SrcSpanAnnA -> SrcSpanAnnA
-#if MIN_VERSION_ghc(9,9,0)
-overTrailingAnns f (EpAnn anc (AnnListItem as) cs) = EpAnn anc (AnnListItem (f as)) cs
-#else
-overTrailingAnns _ it@(SrcSpanAnn EpAnnNotUsed _) = it
-overTrailingAnns f (SrcSpanAnn (EpAnn anc (AnnListItem as) cs) l) =
-  SrcSpanAnn (EpAnn anc (AnnListItem (f as)) cs) l
-#endif
-
-removeTrailingCommaAnn :: SrcSpanAnnA -> SrcSpanAnnA
-removeTrailingCommaAnn = overTrailingAnns (filter (not . isCommaAnn))
-
-ensureTrailingComma :: SrcSpanAnnA -> SrcSpanAnnA
-ensureTrailingComma ann
-  | any isCommaAnn (trailingAnns ann) = ann
-  | otherwise = addComma ann
-
--- | Add a trailing comma to every element but the last.
-withCommas :: [LocatedAn AnnListItem a] -> [LocatedAn AnnListItem a]
-withCommas []           = []
-withCommas [x]          = [x]
-withCommas (L l e : xs) = L (ensureTrailingComma l) e : withCommas xs
-
--- | Replace an item's trailing comma with @c@, preserving its delta.
-withTrailingComma :: TrailingAnn -> SrcSpanAnnA -> SrcSpanAnnA
-withTrailingComma c = overTrailingAnns (\as -> filter (not . isCommaAnn) as ++ [c])
 
 modifyAnns :: LocatedAn a ast -> (a -> a) -> LocatedAn a ast
 #if MIN_VERSION_ghc(9,9,0)

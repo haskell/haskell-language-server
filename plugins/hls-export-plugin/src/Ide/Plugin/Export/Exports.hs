@@ -7,15 +7,16 @@ module Ide.Plugin.Export.Exports
   , removeConstructorExport
   ) where
 
-import           Data.Maybe                         (isJust)
-import           Data.Text                          (Text)
-import           Data.Text.Utf16.Rope.Mixed         (Rope)
+import           Data.Maybe                              (isJust)
+import           Data.Text                               (Text)
+import           Data.Text.Utf16.Rope.Mixed              (Rope)
 import           Development.IDE.GHC.Compat
-import           Development.IDE.GHC.Error          (srcSpanToRange)
-import           Development.IDE.GHC.ExactPrint.CPP (spanHasCpp)
+import           Development.IDE.GHC.Error               (srcSpanToRange)
+import           Development.IDE.GHC.ExactPrint.CPP      (spanHasCpp)
+import           Development.IDE.GHC.ExactPrint.ListItem (appendListItem)
 import           Ide.Plugin.Export.ExactPrint
 import           Ide.Plugin.Export.Utils
-import           Language.Haskell.GHC.ExactPrint    (makeDeltaAst)
+import           Language.Haskell.GHC.ExactPrint         (makeDeltaAst)
 import           Language.LSP.Protocol.Types
 
 isExplicit :: ParsedSource -> Bool
@@ -49,7 +50,7 @@ withExportList msrc ps reprint onCpp = do
 
 addExport :: Maybe Rope -> ParsedSource -> LIE GhcPs -> Maybe [TextEdit]
 addExport msrc ps item =
-  withExportList msrc ps (Just . appendIE item) $ \full _ ->
+  withExportList msrc ps (Just . fmap (appendListItem item)) $ \full _ ->
     Just [insertAfterOpen full (printIE item)]
 
 addConstructorExport :: Maybe Rope -> RdrName -> RdrName -> ParsedSource -> Maybe [TextEdit]

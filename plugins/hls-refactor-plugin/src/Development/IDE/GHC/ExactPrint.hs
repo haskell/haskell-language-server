@@ -27,7 +27,6 @@ module Development.IDE.GHC.ExactPrint
       -- * Helper function
       eqSrcSpan,
       epAnn,
-      removeTrailingComma,
       annotateParsedSource,
       getAnnotatedParsedSourceRule,
       GetAnnotatedParsedSource(..),
@@ -79,8 +78,7 @@ import           Language.LSP.Protocol.Types
 import           Control.Lens                            (_last, (&))
 import           Control.Lens.Operators                  ((%~))
 import           Data.List                               (partition)
-import           GHC                                     (DeltaPos (..),
-                                                          SrcSpanAnnN, LocatedN)
+import           GHC                                     (SrcSpanAnnN, LocatedN)
 
 -- See Note [Guidelines For Using CPP In GHCIDE Import Statements]
 
@@ -90,7 +88,6 @@ import           GHC                                     ( Anchor (..),
                                                           AnchorOperation,
                                                           EpAnn (..),
                                                           SrcSpanAnn' (SrcSpanAnn),
-                                                          SrcSpanAnnA,
                                                           emptyComments,
                                                           realSrcSpan,
                                                           spanAsAnchor)
@@ -115,7 +112,6 @@ import           GHC                                     (
 #if MIN_VERSION_ghc(9,11,0)
                                                           EpToken (..),
 #endif
-                                                          SrcSpanAnnA,
                                                           deltaPos,
                                                           emptyComments,
                                                           spanAsAnchor)
@@ -750,6 +746,3 @@ addParensToCtxt close_dp = addOpen . addClose
 
 epAnn :: SrcSpan -> ann -> EpAnn ann
 epAnn srcSpan anns = EpAnn (spanAsAnchor srcSpan) anns emptyComments
-
-removeTrailingComma :: GenLocated SrcSpanAnnA ast -> GenLocated SrcSpanAnnA ast
-removeTrailingComma = first removeTrailingCommaAnn

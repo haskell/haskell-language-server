@@ -21,9 +21,9 @@ import qualified Data.Map                                  as Map
 import           Development.IDE
 import           Development.IDE.GHC.ExactPrint.Annotation
 import           Development.IDE.GHC.ExactPrint.IE
+import           Development.IDE.GHC.ExactPrint.ListItem   (withCommas)
 import qualified GHC.Data.EnumSet                          as EnumSet
 import           GHC.Parser.Annotation                     (AnnList (..),
-                                                            DeltaPos (DifferentLine, SameLine),
                                                             EpAnn (EpAnn),
                                                             EpaLocation,
                                                             emptyComments)
