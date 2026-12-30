@@ -474,13 +474,9 @@ mkBindistJob arch os vs =
           ]
           ]
         bindistStep AArch64 Darwin = [ghRun "Run build" "sh" [] $ unlines $
-          [ "bash .github/scripts/brew.sh git coreutils llvm@13 autoconf automake tree"
-          , "export PATH=\"$HOME/.brew/bin:$HOME/.brew/sbin:$HOME/.brew/opt/llvm@13/bin:$PATH\""
-          , "export CC=\"$HOME/.brew/opt/llvm@13/bin/clang\""
-          , "export CXX=\"$HOME/.brew/opt/llvm@13/bin/clang++\""
+          [ "bash .github/scripts/brew.sh git coreutils autoconf automake tree"
+          , "export PATH=\"$HOME/.brew/bin:$HOME/.brew/sbin:$PATH\""
           , "export LD=ld"
-          , "export AR=\"$HOME/.brew/opt/llvm@13/bin/llvm-ar\""
-          , "export RANLIB=\"$HOME/.brew/opt/llvm@13/bin/llvm-ranlib\""
           , "for bindist in out-*.tar ; do"
           , "    tar xf \"${bindist}\""
           , "done"
@@ -530,13 +526,9 @@ mkTestJob arch os =
           ]
           ]
         testStep AArch64 Darwin = [ghRun "Run test" "sh" [] $ unlines $
-          [ "bash .github/scripts/brew.sh git coreutils llvm@13 autoconf automake tree"
-          , "export PATH=\"$HOME/.brew/bin:$HOME/.brew/sbin:$HOME/.brew/opt/llvm@13/bin:$PATH\""
-          , "export CC=\"$HOME/.brew/opt/llvm@13/bin/clang\""
-          , "export CXX=\"$HOME/.brew/opt/llvm@13/bin/clang++\""
+          [ "bash .github/scripts/brew.sh git coreutils autoconf automake tree"
+          , "export PATH=\"$HOME/.brew/bin:$HOME/.brew/sbin:$PATH\""
           , "export LD=ld"
-          , "export AR=\"$HOME/.brew/opt/llvm@13/bin/llvm-ar\""
-          , "export RANLIB=\"$HOME/.brew/opt/llvm@13/bin/llvm-ranlib\""
           , "bash .github/scripts/test.sh"
           ]
           ]

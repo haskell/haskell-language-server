@@ -139,13 +139,9 @@ jobs:
         path: ./
     - name: Run build
       run: |
-        bash .github/scripts/brew.sh git coreutils llvm@13 autoconf automake tree
-        export PATH="$HOME/.brew/bin:$HOME/.brew/sbin:$HOME/.brew/opt/llvm@13/bin:$PATH"
-        export CC="$HOME/.brew/opt/llvm@13/bin/clang"
-        export CXX="$HOME/.brew/opt/llvm@13/bin/clang++"
+        bash .github/scripts/brew.sh git coreutils autoconf automake tree
+        export PATH="$HOME/.brew/bin:$HOME/.brew/sbin:$PATH"
         export LD=ld
-        export AR="$HOME/.brew/opt/llvm@13/bin/llvm-ar"
-        export RANLIB="$HOME/.brew/opt/llvm@13/bin/llvm-ranlib"
         for bindist in out-*.tar ; do
             tar xf "${bindist}"
         done
@@ -4592,13 +4588,9 @@ jobs:
         path: ./out
     - name: Run test
       run: |
-        bash .github/scripts/brew.sh git coreutils llvm@13 autoconf automake tree
-        export PATH="$HOME/.brew/bin:$HOME/.brew/sbin:$HOME/.brew/opt/llvm@13/bin:$PATH"
-        export CC="$HOME/.brew/opt/llvm@13/bin/clang"
-        export CXX="$HOME/.brew/opt/llvm@13/bin/clang++"
+        bash .github/scripts/brew.sh git coreutils autoconf automake tree
+        export PATH="$HOME/.brew/bin:$HOME/.brew/sbin:$PATH"
         export LD=ld
-        export AR="$HOME/.brew/opt/llvm@13/bin/llvm-ar"
-        export RANLIB="$HOME/.brew/opt/llvm@13/bin/llvm-ranlib"
         bash .github/scripts/test.sh
       shell: sh
   test-x86_64-linux-deb10:
