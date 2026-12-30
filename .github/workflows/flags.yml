@@ -83,7 +83,8 @@ jobs:
 
       - name: Build everything with non-default flags
         # --semaphore (GHC -jsem) needs GHC >= 9.8, so skip it on 9.6.
-        run: cabal build --jobs ${{ matrix.ghc != '9.6' && '--semaphore' || '' }} all
+        # -jsem on GHC 9.12.5 and 9.14.2 needs a cabal-install with semaphore protocol v2, so also skip it on those.
+        run: cabal build --jobs ${{ (matrix.ghc != '9.6' && matrix.ghc != '9.12.5' && matrix.ghc != '9.14.2') && '--semaphore' || '' }} all
 
   flags_post_job:
     if: always()
