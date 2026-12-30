@@ -561,21 +561,10 @@ incrementVersion state = modifyVar' (version state) succ
 getPendingFiles :: SessionState -> IO (HashSet FilePath)
 getPendingFiles state = atomically $ S.toHashSet (pendingFiles state)
 
--- | Handle synchronous exceptions during session loading by recording the
--- file as failed and removing it from 'pendingFiles'.
-handleSingleFileException :: SessionState -> Maybe FilePath -> FilePath -> SomeException -> SessionM ()
-handleSingleFileException state hieYaml file e =
-  case fromException e of
-    Just err -> handleSingleFileProcessingError' state hieYaml file err
-    Nothing -> do
-      let msg = "Failed to load session: " <> T.pack (displayException e)
-          diag = ideErrorWithSource (Just "cradle") (Just DiagnosticSeverity_Error) (toNormalizedFilePath' file) msg Nothing
-      handleSingleFileProcessingError state hieYaml file [diag] []
-
 -- | Handle errors during session loading by recording file as having error and removing from pending
-handleSingleFileProcessingError' :: SessionState -> Maybe FilePath -> FilePath -> PackageSetupException -> SessionM ()
-handleSingleFileProcessingError' state hieYaml file e = do
-  handleSingleFileProcessingError state hieYaml file [renderPackageSetupException file e] mempty
+handleSingleFileProcessingError' :: Exception e => SessionState -> Maybe FilePath -> FilePath -> e -> SessionM ()
+handleSingleFileProcessingError' state hieYaml file e =
+  handleSingleFileProcessingError state hieYaml file [renderSessionException file (toException e)] mempty
 
 -- | SBL4. Publish the failure and unblock 'lookupOrWaitCache' atomically
 -- so a waiter cannot enqueue the same file again before seeing the error.
@@ -811,7 +800,7 @@ getOptionsLoop recorder sessionShake sessionState knownTargetsVar = forever $ do
   -- A synchronous exception (e.g. from hie-bios) must not kill the loader
   -- and leave the file in pendingFiles. Allow asynchronous cancellation.
   sessionOpts recorder sessionShake sessionState knownTargetsVar (hieLoc, file)
-    `Safe.catchAny` handleSingleFileException sessionState hieLoc file
+    `Safe.catchAny` handleSingleFileProcessingError' sessionState hieLoc file
 
 findHieYamlForTarget :: FilesMap -> FilePath -> SessionM (Maybe FilePath)
 findHieYamlForTarget filesMapping file = do
@@ -1236,6 +1225,10 @@ showPackageSetupException PackageSetupException{..} = unwords
     , "failed to load packages:", message <> "."
     , "\nPlease ensure that ghcide is compiled with the same GHC installation as the project."]
 
-renderPackageSetupException :: FilePath -> PackageSetupException -> FileDiagnostic
-renderPackageSetupException fp e =
-  ideErrorWithSource (Just "cradle") (Just DiagnosticSeverity_Error) (toNormalizedFilePath' fp) (T.pack $ showPackageSetupException e) Nothing
+renderSessionException :: FilePath -> SomeException -> FileDiagnostic
+renderSessionException fp e =
+  ideErrorWithSource (Just "cradle") (Just DiagnosticSeverity_Error) (toNormalizedFilePath' fp) msg Nothing
+  where
+    msg = case fromException e of
+      Just err -> T.pack $ showPackageSetupException err
+      Nothing  -> "Failed to load session: " <> T.pack (displayException e)
