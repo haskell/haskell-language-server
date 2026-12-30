@@ -67,7 +67,7 @@ tests = testGroup "cradle"
     , testGroup "loading"
         [ loadCradleOnlyOnce wholeProjectConf
         , retryFailedCradle wholeProjectConf
-        , retryCradleException
+        , retryCradleException wholeProjectConf
         ]
     , testGroup "regression.batch" (batchLoadRegressionTests wholeProjectConf)
     , testGroup "cross-cradle" [crossCradleBatchIsolationTest wholeProjectConf]
@@ -81,7 +81,11 @@ tests = testGroup "cradle"
   , testGroup "default"
     [ testGroup "dependencies" [sessionDepsArePickedUp defComponentLoadingConf]
     , testGroup "ignore-fatal" [ignoreFatalWarning defComponentLoadingConf]
-    , testGroup "loading" [loadCradleOnlyOnce defComponentLoadingConf, retryFailedCradle defComponentLoadingConf]
+    , testGroup "loading"
+        [ loadCradleOnlyOnce defComponentLoadingConf
+        , retryFailedCradle defComponentLoadingConf
+        , retryCradleException defComponentLoadingConf
+        ]
     , testGroup "regression.batch" (batchLoadRegressionTests defComponentLoadingConf)
     , testGroup "cross-cradle" [crossCradleBatchIsolationTest defComponentLoadingConf]
     , testGroup "multi"   (multiTests defComponentLoadingConf "multi")
@@ -139,9 +143,9 @@ retryFailedCradle conf = testWithDummyPluginEmpty' "retry failed" $ \dir -> do
 
 -- Invalid YAML makes hie-bios throw while loading the cradle, before it
 -- can return a CradleFail. The session loader must still serve later requests.
-retryCradleException :: TestTree
-retryCradleException = testWithDummyPluginEmpty' "retry after cradle exception" $ \dir -> do
-  setComponentsLoadingPreference wholeProjectConf
+retryCradleException :: SessionLoadingPreferenceConfig -> TestTree
+retryCradleException conf = testWithDummyPluginEmpty' "retry after cradle exception" $ \dir -> do
+  setComponentsLoadingPreference conf
   let hiePath = dir </> "hie.yaml"
   liftIO $ atomicFileWriteStringUTF8 hiePath "cradle: ["
   doc <- createDoc "A.hs" "haskell" "module A where"

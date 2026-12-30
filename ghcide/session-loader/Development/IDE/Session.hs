@@ -561,6 +561,17 @@ incrementVersion state = modifyVar' (version state) succ
 getPendingFiles :: SessionState -> IO (HashSet FilePath)
 getPendingFiles state = atomically $ S.toHashSet (pendingFiles state)
 
+-- | Handle synchronous exceptions during session loading by recording the
+-- file as failed and removing it from 'pendingFiles'.
+handleSingleFileException :: SessionState -> Maybe FilePath -> FilePath -> SomeException -> SessionM ()
+handleSingleFileException state hieYaml file e =
+  case fromException e of
+    Just err -> handleSingleFileProcessingError' state hieYaml file err
+    Nothing -> do
+      let msg = "Failed to load session: " <> T.pack (displayException e)
+          diag = ideErrorWithSource (Just "cradle") (Just DiagnosticSeverity_Error) (toNormalizedFilePath' file) msg Nothing
+      handleSingleFileProcessingError state hieYaml file [diag] []
+
 -- | Handle errors during session loading by recording file as having error and removing from pending
 handleSingleFileProcessingError' :: SessionState -> Maybe FilePath -> FilePath -> PackageSetupException -> SessionM ()
 handleSingleFileProcessingError' state hieYaml file e = do
@@ -800,12 +811,7 @@ getOptionsLoop recorder sessionShake sessionState knownTargetsVar = forever $ do
   -- A synchronous exception (e.g. from hie-bios) must not kill the loader
   -- and leave the file in pendingFiles. Allow asynchronous cancellation.
   sessionOpts recorder sessionShake sessionState knownTargetsVar (hieLoc, file)
-    `Safe.catchAny` \e -> case fromException e of
-      Just err -> handleSingleFileProcessingError' sessionState hieLoc file err
-      Nothing -> do
-        let msg = "Failed to load session: " <> T.pack (displayException e)
-            diag = ideErrorWithSource (Just "cradle") (Just DiagnosticSeverity_Error) (toNormalizedFilePath' file) msg Nothing
-        handleSingleFileProcessingError sessionState hieLoc file [diag] []
+    `Safe.catchAny` handleSingleFileException sessionState hieLoc file
 
 findHieYamlForTarget :: FilesMap -> FilePath -> SessionM (Maybe FilePath)
 findHieYamlForTarget filesMapping file = do
