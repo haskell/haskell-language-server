@@ -1562,13 +1562,13 @@ flag ormolu
   manual:      True
 
 common ormolu
-  if flag(ormolu) && impl(ghc <9.14.2)
+  if flag(ormolu)
     build-depends: haskell-language-server:hls-ormolu-plugin
     cpp-options: -Dhls_ormolu
 
 library hls-ormolu-plugin
   import:           defaults, pedantic, warnings
-  if !flag(ormolu) || impl(ghc >=9.14.2)
+  if !flag(ormolu)
     buildable: False
   exposed-modules:  Ide.Plugin.Ormolu
   hs-source-dirs:   plugins/hls-ormolu-plugin/src
@@ -1588,7 +1588,7 @@ library hls-ormolu-plugin
 
 test-suite hls-ormolu-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
-  if !flag(ormolu) || impl(ghc >=9.14.2)
+  if !flag(ormolu)
     buildable: False
   type:             exitcode-stdio-1.0
   hs-source-dirs:   plugins/hls-ormolu-plugin/test
@@ -2219,7 +2219,7 @@ test-suite func-test
 -- formatters
   if flag(fourmolu)
     cpp-options: -Dhls_fourmolu
-  if flag(ormolu) && impl(ghc <9.14.2)
+  if flag(ormolu)
     cpp-options: -Dhls_ormolu
 
 test-suite wrapper-test
