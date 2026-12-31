@@ -41,8 +41,8 @@
   - Afterwards, the artifacts are available at: `https://downloads.haskell.org/~hls/haskell-language-server-<version>/`
   - Run `SIGNING_KEY=... ../../release/upload.sh purge_all` to remove CDN caches
 - [ ] create PR to [ghcup-metadata](https://github.com/haskell/ghcup-metadata)
-  - [ ] update `ghcup-vanilla-0.0.9.yaml`
-    - can use `sh scripts/release/create-yaml-snippet.sh <version>` to generate a snippet that can be manually inserted into the yaml files
+  - [ ] update `ghcup-vanilla-0.1.0.yaml`
+    - can use `sh scripts/release/create-yaml-snippet.sh <version>` to generate a snippet that can be manually inserted into the yaml file
   - ~~update `hls-metadata-0.0.1.json`~~ Currently unnecessary, GHCup builds its own HLS binaries and updates that file.
     - utilize `cabal run ghcup-gen -- generate-hls-ghcs -f ghcup-0.0.7.yaml --format json --stdout` in the root of ghcup-metadata repository
   - Be sure to mark the correct latest version and add the 'recommended' tag to the latest release.
