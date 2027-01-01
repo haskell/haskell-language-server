@@ -7,6 +7,7 @@ module Development.IDE.GHC.ExactPrint.ListItem
   , prependListItem
   , mapMaybeListItems
   , filterListItems
+  , trailingCommaSpan
   )
 where
 
@@ -14,7 +15,7 @@ import           Control.Lens                    (_last, over)
 import           Control.Monad                   (guard)
 import           Data.Bifunctor                  (first)
 import           Data.List                       (find)
-import           Data.Maybe                      (mapMaybe)
+import           Data.Maybe                      (listToMaybe, mapMaybe)
 import           Development.IDE.GHC.Compat
 import           Development.IDE.GHC.Orphans     ()
 #if MIN_VERSION_ghc(9,11,0)
@@ -88,6 +89,23 @@ isDeltaComma (AddCommaAnn (EpTok EpaDelta{})) = True
 isDeltaComma (AddCommaAnn EpaDelta{})         = True
 #endif
 isDeltaComma _                                = False
+
+-- | Where the parser found the comma after an item, if there is one.
+-- This needs the parser's own annotations: it is 'Nothing' on a tree whose
+-- positions were made relative, e.g. by 'makeDeltaAst' or an exactprint edit.
+trailingCommaSpan :: SrcSpanAnnA -> Maybe RealSrcSpan
+trailingCommaSpan = listToMaybe . mapMaybe commaSpan . trailingAnns
+  where
+    -- The comma's location is an 'EpToken' from 9.11 on, and before 9.9 an
+    -- 'EpaSpan' holds a 'RealSrcSpan' directly.
+#if MIN_VERSION_ghc(9,11,0)
+    commaSpan (AddCommaAnn (EpTok (EpaSpan (RealSrcSpan sp _)))) = Just sp
+#elif MIN_VERSION_ghc(9,9,0)
+    commaSpan (AddCommaAnn (EpaSpan (RealSrcSpan sp _)))         = Just sp
+#else
+    commaSpan (AddCommaAnn (EpaSpan sp _))                       = Just sp
+#endif
+    commaSpan _                                                  = Nothing
 
 trailingAnns :: SrcSpanAnnA -> [TrailingAnn]
 #if MIN_VERSION_ghc(9,9,0)

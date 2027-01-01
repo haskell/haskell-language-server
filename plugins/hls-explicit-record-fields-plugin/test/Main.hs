@@ -25,6 +25,7 @@ test = testGroup "explicit-fields"
     [ mkExpansionTest "WildcardOnly" "WildcardOnly" 12 10 12 20
     , mkExpansionTest "Unused" "Unused" 12 10 12 20
     , mkExpansionTest "Unused2" "Unused2" 12 10 12 20
+    , mkExpansionTest "NothingUsed" "NothingUsed" 11 10 11 20
     , mkExpansionTest "WithPun" "WithPun" 13 10 13 25
     , mkExpansionTest "WithExplicitBind" "WithExplicitBind" 12 10 12 32
     , mkExpansionTest "Mixed" "Mixed" 14 10 14 37

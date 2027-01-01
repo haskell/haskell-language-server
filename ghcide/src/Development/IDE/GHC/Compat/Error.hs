@@ -34,6 +34,7 @@ module Development.IDE.GHC.Compat.Error (
   _TcRnMissingSignature,
   _TcRnSolverReport,
   _TcRnUnusedTopBind,
+  _TcRnUnneededRecordWildcard,
   _TcRnMessageWithInfo,
   _TypeHole,
   _ConstraintHole,
@@ -100,6 +101,19 @@ _TcRnUnusedTopBind = _TcRnMessage . folding (\case
   _                                  -> Nothing)
 #else
 _TcRnUnusedTopBind = ignored
+#endif
+
+-- | Focus a record wildcard that binds nothing used (@-Wunused-record-wildcards@)
+-- or nothing new (@-Wredundant-record-wildcards@). These warnings are structured
+-- from GHC 9.8.
+_TcRnUnneededRecordWildcard :: Fold GhcMessage ()
+#if MIN_VERSION_ghc(9,8,0)
+_TcRnUnneededRecordWildcard = _TcRnMessage . folding (\case
+  TcRnUnusedRecordWildcard _  -> Just ()
+  TcRnRedundantRecordWildcard -> Just ()
+  _                           -> Nothing)
+#else
+_TcRnUnneededRecordWildcard = ignored
 #endif
 
 -- | Some 'TcRnMessage's are nested in other constructors for additional context.
