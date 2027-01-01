@@ -16,7 +16,6 @@ import           Development.IDE.GHC.Compat
 #if !MIN_VERSION_ghc(9,13,0)
 import           Data.Generics                             (everythingBut)
 #endif
-import           Data.List.NonEmpty                        (NonEmpty ((:|)))
 import qualified Data.Map                                  as Map
 import           Development.IDE
 import           Development.IDE.GHC.ExactPrint.Annotation
@@ -285,9 +284,9 @@ renderImport (m, form) = L (noAnnSrcSpanDP (DifferentLine 1 0)) $ case form of
     member i (occ, mf) = setEntryDP ie (SameLine (min i 1))
       where
         ie = case mf of
-          Plain       -> ieVar (mkIEName (mkRdrUnqual occ))
-          ViaParent p -> mkTypeWithIE (mkRdrUnqual p) (mkRdrUnqual occ :| [])
-          AsPattern   -> ieVar (mkWrappedName WrapPattern (mkRdrUnqual occ))
+          Plain       -> mkIEVar (mkIEName (mkRdrUnqual occ))
+          ViaParent p -> mkIEThingWith (mkIEName (mkRdrUnqual p)) [mkIEName (mkRdrUnqual occ)]
+          AsPattern   -> mkIEVar (mkWrappedName WrapPattern (mkRdrUnqual occ))
 
 -- | The @import@ keyword, plus @qualified@ and @as@ at the given
 -- deltas when present.

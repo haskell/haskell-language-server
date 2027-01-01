@@ -1607,6 +1607,47 @@ extendImportTests = testGroup "extend import actions"
                     , "f :: Foo"
                     , "f = undefined"
                     ])
+        , testSession "extend import with a type named like an imported constructor" $ template
+            [("ModuleA.hs", T.unlines
+                    [ "module ModuleA where"
+                    , "data Expr = Var Var"
+                    , "data Var = MkVar"
+                    ])]
+            ("ModuleB.hs", T.unlines
+                    [ "module ModuleB where"
+                    , "import ModuleA (Expr(Var))"
+                    , "f :: Var -> Int"
+                    , "f = undefined"
+                    ])
+            (Range (Position 2 5) (Position 2 8))
+            ["Add Var to the import list of ModuleA"]
+            (T.unlines
+                    [ "module ModuleB where"
+                    , "import ModuleA (Expr(Var), Var)"
+                    , "f :: Var -> Int"
+                    , "f = undefined"
+                    ])
+        , testSession "extend import with a constructor of a type named like an imported value" $ template
+            [("ModuleA.hs", T.unlines
+                    [ "{-# LANGUAGE TypeOperators #-}"
+                    , "module ModuleA where"
+                    , "data a <+> b = Pair a b"
+                    , "(<+>) :: Int -> Int -> Int"
+                    , "(<+>) = (+)"
+                    ])]
+            ("ModuleB.hs", T.unlines
+                    [ "module ModuleB where"
+                    , "import ModuleA ((<+>))"
+                    , "x = Pair"
+                    ])
+            (Range (Position 2 4) (Position 2 8))
+            [ "Add type (<+>)(Pair) to the import list of ModuleA"
+            , "Add (<+>)(..) to the import list of ModuleA"]
+            (T.unlines
+                    [ "module ModuleB where"
+                    , "import ModuleA ((<+>), type (<+>) (Pair))"
+                    , "x = Pair"
+                    ])
         , testSession "data constructor with two multiline import lists that can be extended with it" $ template
             []
             ("A.hs", T.unlines
@@ -2112,31 +2153,8 @@ suggestImportDisambiguationTests = testGroup "suggest import disambiguation acti
                 "Use AVec for ++, hiding other imports"
                 "HideFunctionEmptyList.expected.append.A.hs"
         ]
-    , testSession "remove a constructor from T(..)" $ do
-        _ <- createDoc "ModuleA.hs" "haskell" $ T.unlines
-              [ "module ModuleA where"
-              , "data T = A | B"
-              ]
-        _ <- createDoc "ModuleB.hs" "haskell" $ T.unlines
-              [ "module ModuleB where"
-              , "data U = B"
-              ]
-        doc <- createDoc "Main.hs" "haskell" $ T.unlines
-              [ "module Main where"
-              , "import ModuleA (T(A, B))"
-              , "import ModuleB (U(B))"
-              , "x = B"
-              ]
-        _ <- waitForDiagnostics
-        action <- pickActionWithTitle "Use ModuleB for B, hiding other imports" =<< getCodeActions doc (R 3 4 3 5)
-        executeCodeAction action
-        contentAfterAction <- documentContents doc
-        liftIO $ T.unlines
-              [ "module Main where"
-              , "import ModuleA (T(A))"
-              , "import ModuleB (U(B))"
-              , "x = B"
-              ] @=? contentAfterAction
+    , hideConstructor "remove a constructor from T(A, B)" "T(A, B)" "T(A)"
+    , hideConstructor "remove the last constructor from T(B)" "T(B)" "T"
     ]
   , testGroup "Qualify strategy"
     [ testSession "Replace with qualified preserves backticks" $ do
@@ -2248,6 +2266,31 @@ suggestImportDisambiguationTests = testGroup "suggest import disambiguation acti
         actions <- getAllCodeActions doc
         k dir doc actions
     withHideFunction = withTarget ("HideFunction" <.> "hs")
+    hideConstructor name before after = testSession name $ do
+        _ <- createDoc "ModuleA.hs" "haskell" $ T.unlines
+              [ "module ModuleA where"
+              , "data T = A | B"
+              ]
+        _ <- createDoc "ModuleB.hs" "haskell" $ T.unlines
+              [ "module ModuleB where"
+              , "data U = B"
+              ]
+        doc <- createDoc "Main.hs" "haskell" $ T.unlines
+              [ "module Main where"
+              , "import ModuleA (" <> before <> ")"
+              , "import ModuleB (U(B))"
+              , "x = B"
+              ]
+        _ <- waitForDiagnostics
+        action <- pickActionWithTitle "Use ModuleB for B, hiding other imports" =<< getCodeActions doc (R 3 4 3 5)
+        executeCodeAction action
+        contentAfterAction <- documentContents doc
+        liftIO $ T.unlines
+              [ "module Main where"
+              , "import ModuleA (" <> after <> ")"
+              , "import ModuleB (U(B))"
+              , "x = B"
+              ] @=? contentAfterAction
 
 suggestHideShadowTests :: TestTree
 suggestHideShadowTests =

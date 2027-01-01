@@ -30,6 +30,7 @@ extra-source-files:
   plugins/**/*.cabal
   plugins/**/*.yaml
   plugins/**/*.txt
+  plugins/**/*.h
   plugins/**/*.hs
 
   ghcide-test/data/**/*.cabal
@@ -1959,6 +1960,7 @@ library hls-exactprint-utils
   hs-source-dirs:     hls-exactprint-utils/src
   build-depends:
     , ghc
+    , ghc-boot-th
     , ghc-exactprint
     , ghcide          == 2.16.0.0
     , lens
@@ -1994,7 +1996,6 @@ library hls-export-plugin
   build-depends:
     , containers
     , ghc
-    , ghc-boot-th
     , ghc-exactprint
     , ghcide          == 2.16.0.0
     , haskell-language-server:hls-exactprint-utils
@@ -2004,10 +2005,14 @@ library hls-export-plugin
     , stm
     , text
     , text-rope
+    , transformers
   default-extensions:
     , DataKinds
     , LambdaCase
+    , NoFieldSelectors
+    , OverloadedRecordDot
     , OverloadedStrings
+    , RecordWildCards
 
 test-suite hls-export-plugin-tests
   import:           defaults, pedantic, test-defaults, warnings
@@ -2017,7 +2022,7 @@ test-suite hls-export-plugin-tests
   hs-source-dirs:   plugins/hls-export-plugin/test
   main-is:          Main.hs
   build-depends:
-    , filepath
+    , ghcide
     , haskell-language-server:hls-export-plugin
     , hls-test-utils == 2.16.0.0
     , lens
