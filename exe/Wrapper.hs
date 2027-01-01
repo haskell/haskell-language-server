@@ -17,6 +17,7 @@ import qualified Development.IDE.Session            as Session
 import qualified HIE.Bios.Environment               as HieBios
 import           HIE.Bios.Types
 import           Ide.Arguments
+import           Ide.Main                           (clearCaches)
 import           Ide.Version
 import           System.Directory
 import           System.Environment
@@ -94,6 +95,8 @@ main = do
           cradle <- findProjectCradle' recorder False
           (CradleSuccess libdir) <- HieBios.getRuntimeGhcLibDir cradle
           putStr libdir
+      ClearCacheMode scope ->
+          clearCaches scope
       _ -> launchHaskellLanguageServer recorder args >>= \case
             Right () -> pure ()
             Left err -> do

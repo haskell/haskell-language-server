@@ -1,6 +1,7 @@
 module SessionCacheDirTests (tests) where
 
 import           Control.Monad
+import           Data.List                   (isPrefixOf)
 import           Development.IDE.Session.Ghc
 import           GHC.ResponseFile
 import           System.Directory
@@ -29,7 +30,7 @@ multiReplOptions dir units = do
 -- | The interface cache folder a session with these options would land in.
 cacheKey :: [String] -> IO (Maybe FilePath)
 cacheKey opts =
-  hiCacheDir . getCacheDirsIn "/cache" "unit-a" Nothing
+  hiCacheDir . getCacheDirsIn "/cache" "/project" "unit-a" Nothing
     <$> cacheDirOptions mempty "/" opts
 
 -- | Compare the keys of two potential sessions containing differing units.
@@ -67,5 +68,24 @@ tests =
           opts <- multiReplOptions (tmp </> "out-1") [unitA, unitB]
           a <- cacheKey opts
           b <- cacheKey (opts ++ ["-O2"])
-          movesKey a b
+          movesKey a b,
+      testCase "units of one session get different folders" $
+        movesKey
+          (hiCacheDir (getCacheDirsIn "/cache" "/project" "unit-a" Nothing []))
+          (hiCacheDir (getCacheDirsIn "/cache" "/project" "unit-b" Nothing [])),
+      testCase "interface files live in the project cache folder" $
+        assertEqual "parent folder"
+          (Just (projectCacheDirIn "/cache" "/work/my-project"))
+          (takeDirectory <$> hiCacheDir (getCacheDirsIn "/cache" "/work/my-project" "unit-a" Nothing [])),
+      testCase "the project cache folder is the dir name and a short hash" $ do
+        let name = projectCacheDirName "/work/my-project"
+            prefix = "my-project-" :: String
+        assertBool ("unexpected name " ++ name) (prefix `isPrefixOf` name)
+        assertEqual "length" (length prefix + 9) (length name),
+      testCase "projects with the same dir name get different folders" $
+        movesKey'
+          (projectCacheDirName "/work/a/my-project")
+          (projectCacheDirName "/work/b/my-project")
     ]
+  where
+    movesKey' a b = assertBool "same project folder" (a /= b)

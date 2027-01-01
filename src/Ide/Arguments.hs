@@ -9,6 +9,7 @@ module Ide.Arguments
   , GhcideArguments(..)
   , PrintVersion(..)
   , BiosAction(..)
+  , ClearCacheScope(..)
   , getArguments
   , haskellLanguageServerVersion
   , haskellLanguageServerNumericVersion
@@ -37,6 +38,7 @@ data Arguments
   | PluginsCustomConfigMarkdownReferenceMode
   | DefaultConfigurationMode
   | PrintLibDir
+  | ClearCacheMode ClearCacheScope
 
 data GhcideArguments = GhcideArguments
     { argsCommand                 :: Command
@@ -63,6 +65,12 @@ data BiosAction
   = PrintCradleType
   deriving (Show, Eq, Ord)
 
+-- | Which caches @--clear-cache@ deletes.
+data ClearCacheScope
+  = AllProjects
+  | CurrentProject
+  deriving (Show, Eq, Ord)
+
 getArguments :: String -> IdePlugins IdeState -> IO Arguments
 getArguments exeName plugins = do
     cwd <- getCurrentDirectory
@@ -80,6 +88,7 @@ getArguments exeName plugins = do
       <|> BiosMode <$> biosParser
       <|> Ghcide <$> arguments cwd plugins
       <|> flag' PrintLibDir (long "print-libdir" <> help "Print project GHCs libdir")
+      <|> ClearCacheMode <$> clearCacheParser
       )
       <**> helper)
       ( fullDesc
@@ -108,6 +117,12 @@ biosParser :: Parser BiosAction
 biosParser =
   flag' PrintCradleType
     (long "print-cradle" <> help "Print the project cradle type")
+
+clearCacheParser :: Parser ClearCacheScope
+clearCacheParser =
+  flag' () (long "clear-cache" <> help "Delete the caches of all projects, then exit")
+  *> flag AllProjects CurrentProject
+       (long "project" <> help "With --clear-cache, only delete the caches of the project in the current directory")
 
 probeToolsParser :: String -> Parser Arguments
 probeToolsParser exeName =

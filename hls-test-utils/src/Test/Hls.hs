@@ -896,8 +896,8 @@ runSessionWithTestConfig TestConfig{..} session =
                 -- directory instead of the shared 'XDG_CACHE_HOME'.
                 , argsGetHieDbLoc = getHieDbLocIn cacheDir
                 , argsSessionLoadingOptions = argsSessionLoadingOptions
-                  { getCacheDirs = \prefix mFirstHash opts ->
-                      pure $ getCacheDirsIn cacheDir  prefix mFirstHash opts
+                  { getCacheDirs = \root unitId mFirstHash opts ->
+                      pure $ getCacheDirsIn cacheDir root unitId mFirstHash opts
                   }
                 }
 

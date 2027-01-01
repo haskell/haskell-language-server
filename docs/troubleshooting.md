@@ -117,12 +117,28 @@ One strategy for diagnosing this is simply disable all plugins, check if the iss
 
 There is a configuration JSON snippet which disables all plugins [here](https://github.com/haskell/haskell-language-server/issues/2151#issuecomment-911397030).
 
-### Clearing HLS's build cache
+### Clearing HLS's caches
 
-HLS builds the dependencies of your project in a separate directory to avoid clashing with your normal build tools.
-Sometimes clearing this out can help if you have persistent build problems.
-The cache directory is at `$HOME/.cache/hie-bios`.
-You may be able to identify a specific subdirectory that relates to your project, but it should always be safe to delete the whole thing, at worst it will cause HLS to redo build work next time it opens a project.
+HLS keeps two caches:
+
+- `$HOME/.cache/ghcide` holds the interface files and the `hiedb` database that HLS creates for your source files, in one folder per project.
+- `$HOME/.cache/hie-bios` holds the dependencies of your project, which HLS builds in a separate directory to avoid clashing with your normal build tools. If `HIE_BIOS_CACHE_DIR` is set, this cache is there instead.
+
+Sometimes clearing these out can help if you have persistent build problems.
+To delete the `ghcide` caches of all projects, run:
+
+```bash
+haskell-language-server-wrapper --clear-cache
+```
+
+To delete only the caches of one project, run this in the project's root directory:
+
+```bash
+haskell-language-server-wrapper --clear-cache --project
+```
+
+The `hie-bios` cache has to be deleted by hand.
+It is always safe to delete either cache: at worst HLS will redo build work next time it opens a project.
 
 ## Diagnosing problems with the client
 

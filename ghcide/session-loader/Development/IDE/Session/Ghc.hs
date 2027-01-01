@@ -500,36 +500,69 @@ setCacheDirs recorder CacheDirs{..} dflags = do
           & maybe id setHieDir hieCacheDir
           & maybe id setODir oCacheDir
 
--- | Append the hash to the unit id to create unique cache folders.
+{- Note [Cache directory layout]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+All caches of one project live in a single folder, so they can be deleted
+together without loading the project:
+
+  $XDG_CACHE_HOME/ghcide/
+    <project dir name>-<first 9 hex chars of the hash of the project root>/
+      <ghc version>-<hiedb data version>.hiedb
+      <hash of unit id and session options>/    interface files
+
+The unit id is part of the component hash rather than the folder name, which
+keeps paths short: unit ids can be long, and Windows limits the length of
+paths. See Note [Avoiding bad interface files] for why the hash covers the
+options of the whole session.
+-}
+
+-- | The root of all ghcide caches, @$XDG_CACHE_HOME/ghcide@.
+getCacheRoot :: IO FilePath
+getCacheRoot = getXdgDirectory XdgCache cacheDir
+
+-- | The cache folder of the project at @root@.
+-- See Note [Cache directory layout].
+getProjectCacheDir :: FilePath -> IO FilePath
+getProjectCacheDir root = (</> projectCacheDirName root) <$> getCacheRoot
+
+-- | Like 'getProjectCacheDir', but under @base@ instead of 'XdgCache'.
+projectCacheDirIn :: FilePath -> FilePath -> FilePath
+projectCacheDirIn base root = base </> cacheDir </> projectCacheDirName root
+
+-- | @<dir name>-<first 9 hex chars of the hash of root>@.
+projectCacheDirName :: FilePath -> FilePath
+projectCacheDirName root = takeFileName (dropTrailingPathSeparator root) ++ "-" ++ take 9 rootHash
+    where
+        rootHash = B.unpack $ B16.encode $ H.hash $ encodeUtf8 $ T.pack root
+
+-- | The interface file folder of a component of the project at @root@.
 --
--- This function generates a single, unified hash.
 -- If an optional base hash (@mFirstHash@) is provided—which
 -- is common for a single target with `-this-unit-id` as "main"-
--- we set the prefix to "main", extract the context generated
+-- we use "main" as the unit id, extract the context generated
 -- from the @mFirstHash@, and update the @opts@ into the same hash.
 --
 -- This guarantees a unique cache folder for different GHC
--- options(avoiding incompatible interface files) while
--- keeping the path short and clean.
-getCacheDirsDefault :: String -> Maybe B.ByteString -> [String] -> IO CacheDirs
-getCacheDirsDefault prefix mFirstHash opts = do
-    base <- getXdgDirectory XdgCache cacheDir
-    pure $ cacheDirsUnder base prefix mFirstHash opts
+-- options (avoiding incompatible interface files) while
+-- keeping the path short. See Note [Cache directory layout].
+getCacheDirsDefault :: FilePath -> String -> Maybe B.ByteString -> [String] -> IO CacheDirs
+getCacheDirsDefault root unitId mFirstHash opts = do
+    projectDir <- getProjectCacheDir root
+    pure $ cacheDirsUnder projectDir unitId mFirstHash opts
 
 -- | Like 'getCacheDirsDefault', but roots the cache under @base@ instead of
 -- 'XdgCache', so callers can isolate a cache without touching @XDG_CACHE_HOME@.
-getCacheDirsIn :: FilePath -> String -> Maybe B.ByteString -> [String] -> CacheDirs
-getCacheDirsIn base prefix mFirstHash opts =
-    cacheDirsUnder (base </> cacheDir) prefix mFirstHash opts
+getCacheDirsIn :: FilePath -> FilePath -> String -> Maybe B.ByteString -> [String] -> CacheDirs
+getCacheDirsIn base root =
+    cacheDirsUnder (projectCacheDirIn base root)
 
--- | The per-component cache folder under @base@. See 'getCacheDirsDefault'.
+-- | The per-component cache folder under @projectDir@. See 'getCacheDirsDefault'.
 cacheDirsUnder :: FilePath -> String -> Maybe B.ByteString -> [String] -> CacheDirs
-cacheDirsUnder base prefix mFirstHash opts = CacheDirs dir dir dir
+cacheDirsUnder projectDir unitId mFirstHash opts = CacheDirs dir dir dir
     where
-        dir = Just (base </> prefix' ++ "-" ++ opts_hash)
-        -- Create a unique folder per set of different GHC options.
-        prefix' = if isJust mFirstHash then "main" else prefix
-        opts_hash = B.unpack $ B16.encode $ hashOptions mFirstHash opts
+        dir = Just (projectDir </> componentHash)
+        unitId' = if isJust mFirstHash then "main" else unitId
+        componentHash = B.unpack $ B16.encode $ hashOptions mFirstHash (unitId' : opts)
 
 setNameCache :: NameCache -> HscEnv -> HscEnv
 setNameCache nc hsc = hsc { hsc_NC = nc }
