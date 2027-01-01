@@ -30,7 +30,11 @@ module Ide.Plugin.Eval.Types
       unLoc,
       Txt,
       EvalParams(..),
+      EvalRunParams (..),
       GetEvalComments(..),
+      GetEvalRunTargets (..),
+      RunTarget (..),
+      Runner (..),
       IsEvaluating(..),
       nullComments)
 where
@@ -43,8 +47,10 @@ import           Data.List                       (partition)
 import           Data.List.NonEmpty              (NonEmpty)
 import           Data.Map.Strict                 (Map)
 import           Data.String                     (IsString (..))
+import           Data.Text                       (Text)
 import qualified Data.Text                       as T
-import           Development.IDE                 (Range, RuleResult)
+import           Development.IDE                 (FileDiagnostic, Range,
+                                                  RuleResult, showDiagnostics)
 import qualified Development.IDE.Core.Shake      as Shake
 import qualified Development.IDE.GHC.Compat.Core as Core
 import           Development.IDE.Graph.Classes
@@ -66,6 +72,7 @@ data Log
     | LogRunEvalExprResults [T.Text]
     | LogRunEvalExprEdits TextEdit
     | LogEvalFlags [String]
+    | LogRunnerFileDiagnostics [FileDiagnostic]
     | LogEvalPreSetDynFlags Core.DynFlags
     | LogEvalParsedFlags
         (Either
@@ -119,6 +126,8 @@ instance Pretty Log where
         LogRunEvalExprResults results ->  "EVAL EXPR RESULTS" <+> viaShow results
         LogRunEvalExprEdits edits -> "EVAL EXPR EDIT" <+> viaShow edits
         LogEvalFlags flags -> "{:SET" <+> pretty flags
+
+        LogRunnerFileDiagnostics diagnostics -> "Runner File" <+> pretty (showDiagnostics diagnostics)
         LogEvalPreSetDynFlags dynFlags -> "pre set" <+> pretty (showDynFlags dynFlags)
         LogEvalParsedFlags eans -> "parsed flags" <+> viaShow (eans
               <&> (_1 %~ showDynFlags >>> _3 %~ prettyWarnings))
@@ -201,6 +210,31 @@ instance NFData   IsEvaluating
 
 type instance RuleResult IsEvaluating = Bool
 
+data GetEvalRunTargets = GetEvalRunTargets
+    deriving (Eq, Show, Generic)
+
+instance Hashable GetEvalRunTargets
+instance NFData   GetEvalRunTargets
+
+type instance RuleResult GetEvalRunTargets = [RunTarget]
+
+data Runner = Runner
+    { qualifiedName  :: Text
+    , runnerFilePath :: FilePath
+    }
+    deriving (Show, Eq, Ord, Generic, ToJSON, FromJSON)
+
+instance NFData Runner
+
+data RunTarget = RunTarget
+    { targetRange :: Range
+    , value       :: Text
+    , runner      :: Maybe Runner
+    }
+    deriving (Show, Eq, Ord, Generic)
+
+instance NFData RunTarget
+
 data GetEvalComments = GetEvalComments
     deriving (Eq, Show, Generic)
 instance Hashable GetEvalComments
@@ -280,5 +314,14 @@ data EvalParams = EvalParams
     { sections :: [Section]
     , module_  :: !TextDocumentIdentifier
     , evalId   :: !EvalId -- ^ unique group id; for eval-expr uses
+    }
+    deriving (Eq, Show, Generic, FromJSON, ToJSON)
+
+
+-- | Specify a top level value to execute
+data EvalRunParams = EvalRunParams
+    { module_ :: !TextDocumentIdentifier
+    , value   :: !Text
+    , runner  :: !(Maybe Runner)
     }
     deriving (Eq, Show, Generic, FromJSON, ToJSON)

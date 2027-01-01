@@ -15,6 +15,10 @@ module Ide.Plugin.Eval.Handlers (
     codeAction,
     codeLens,
     evalCommand,
+    evalSetup,
+    enqueueSession,
+    initialiseSessionForEval,
+    SessionMode (..)
 ) where
 
 import           Control.Applicative                          (Alternative ((<|>)))
@@ -40,6 +44,7 @@ import           Data.String                                  (IsString)
 import           Data.Text                                    (Text)
 import qualified Data.Text                                    as T
 import qualified Data.Text.Utf16.Rope.Mixed                   as Rope
+import           Development.IDE (Action)
 import           Development.IDE.Core.FileStore               (getUriContents, setSomethingModified)
 import           Development.IDE.Core.Rules                   (IdeState,
                                                                runAction)
@@ -66,7 +71,7 @@ import           GHC                                          (ClsInst,
                                                                parseName,
                                                                pprFamInst,
                                                                pprInstance,
-                                                               typeKind)
+                                                               typeKind, noBackend)
 
 
 import           Development.IDE.Core.RuleTypes               (GetLinkable (GetLinkable),
@@ -76,7 +81,7 @@ import           Development.IDE.Core.RuleTypes               (GetLinkable (GetL
                                                                ModSummaryResult (msrModSummary),
                                                                LinkableResult (linkableHomeMod),
                                                                TypeCheck (..),
-                                                               tmrTypechecked, GetModuleGraphTransDepsFingerprints(..), GetModuleGraph(..))
+                                                               tmrTypechecked, GetModuleGraphTransDepsFingerprints(..), GetModuleGraph(..), GetModIface (GetModIface), ModIfaceResult (hirModIface, hirModDetails))
 import qualified Development.IDE.GHC.Compat.Core              as Compat (InteractiveImport (IIModule))
 import qualified Development.IDE.GHC.Compat.Core              as SrcLoc (unLoc)
 import           Development.IDE.Types.HscEnvEq               (HscEnvEq (hscEnv))
@@ -207,6 +212,21 @@ evalCommand recorder plId = PluginCommand evalCommandName "evaluate" (runEvalCmd
 
 type EvalId = Int
 
+enqueueSession :: IdeState -> NormalizedFilePath -> Bool ->  ExceptT PluginError (HandlerM Config) HscEnv
+enqueueSession st nfp needsQuickCheck = do
+    -- enable codegen for the module which we need to evaluate.
+    final_hscEnv <- liftIO $ bracket_
+      (setSomethingModified VFSUnmodified st "Eval" $ do
+        queueForEvaluation st nfp
+        return [toKey IsEvaluating nfp]
+        )
+      (setSomethingModified VFSUnmodified st "Eval" $ do
+        unqueueForEvaluation st nfp
+        return [toKey IsEvaluating nfp]
+        )
+      (initialiseSessionForEvalIO st (SessionModeBytecode needsQuickCheck) nfp)
+    return final_hscEnv
+
 runEvalCmd :: Recorder (WithPriority Log) -> PluginId -> CommandFunction IdeState EvalParams
 runEvalCmd recorder plId st mtoken EvalParams{..} =
     let dbg = logWith recorder Debug
@@ -220,17 +240,7 @@ runEvalCmd recorder plId st mtoken EvalParams{..} =
             let nfp = toNormalizedFilePath' fp
             mdlText <- moduleText st _uri
 
-            -- enable codegen for the module which we need to evaluate.
-            final_hscEnv <- liftIO $ bracket_
-              (setSomethingModified VFSUnmodified st "Eval" $ do
-                queueForEvaluation st nfp
-                return [toKey IsEvaluating nfp]
-                )
-              (setSomethingModified VFSUnmodified st "Eval" $ do
-                unqueueForEvaluation st nfp
-                return [toKey IsEvaluating nfp]
-                )
-              (initialiseSessionForEval (needsQuickCheck evalExprs) st nfp)
+            final_hscEnv <- enqueueSession st nfp (needsQuickCheck evalExprs)
 
             evalCfg <- liftIO $ runAction "eval: config" st $ getEvalConfig plId
 
@@ -249,20 +259,28 @@ runEvalCmd recorder plId st mtoken EvalParams{..} =
             pluginWithIndefiniteProgress "Evaluating" mtoken Cancellable $ \_updater ->
                 runExceptT $ response' cmd
 
+data SessionMode
+    = SessionModeTypeOnly
+    -- ^ Produce interfaces, but no runnable code
+    | SessionModeBytecode Bool
+    -- ^ Produce runnable code
+    -- The flag indicates whether the QuickCheck package should be added
+    deriving Eq
+
+
+initialiseSessionForEvalIO :: IdeState -> SessionMode -> NormalizedFilePath -> IO HscEnv
+initialiseSessionForEvalIO st sessionMode nfp = runAction "runEvalCmd" st $ initialiseSessionForEval sessionMode nfp
+
 -- | Create an HscEnv which is suitable for performing interactive evaluation.
--- All necessary home modules will have linkables and the current module will
--- also be loaded into the environment.
+-- When using SessionModeBytecode, all necessary home modules will have linkables 
+-- and the current module will also be loaded into the environment.
 --
 -- The interactive context and interactive dynamic flags are also set appropiately.
-initialiseSessionForEval :: Bool -> IdeState -> NormalizedFilePath -> IO HscEnv
-initialiseSessionForEval needs_quickcheck st nfp = do
-  (ms, env1) <- runAction "runEvalCmd" st $ do
-
+initialiseSessionForEval :: SessionMode -> NormalizedFilePath -> Action HscEnv
+initialiseSessionForEval sessionMode nfp = do
     ms <- msrModSummary <$> use_ GetModSummary nfp
     deps_hsc <- hscEnv <$> use_ GhcSessionDeps nfp
 
-    linkables_needed <- transitiveDeps <$> useWithSeparateFingerprintRule_ GetModuleGraphTransDepsFingerprints GetModuleGraph nfp <*> pure nfp
-    linkables <- uses_ GetLinkable (nfp : maybe [] transitiveModuleDeps linkables_needed)
     -- We unset the global rdr env in mi_globals when we generate interfaces
     -- See Note [Clearing mi_globals after generating an iface]
     -- However, the eval plugin (setContext specifically) requires the rdr_env
@@ -286,33 +304,46 @@ initialiseSessionForEval needs_quickcheck st nfp = do
                 }}
 #endif
           | otherwise = hmi
+
+    homeModInfo <- 
+        case sessionMode of
+            SessionModeTypeOnly -> do
+                homeModIface <- use_ GetModIface nfp
+                let details = (hirModDetails homeModIface) {md_types = tcg_type_env tm}
+                return [HomeModInfo (hirModIface homeModIface) details emptyHomeModInfoLinkable]
+            SessionModeBytecode _ -> do
+                linkables_needed <- transitiveDeps <$> useWithSeparateFingerprintRule_ GetModuleGraphTransDepsFingerprints GetModuleGraph nfp <*> pure nfp
+                linkables <- uses_ GetLinkable (nfp : maybe [] transitiveModuleDeps linkables_needed)
+                return (map linkableHomeMod linkables)
+          
 #if MIN_VERSION_ghc(9,13,0)
-    linkable_hsc <- liftIO $ loadModulesHome (map (addRdrEnv . linkableHomeMod) linkables) deps_hsc
+    linkable_hsc <- liftIO $ loadModulesHome (addRdrEnv <$> homeModInfo) deps_hsc
 #else
-    let linkable_hsc = loadModulesHome (map (addRdrEnv . linkableHomeMod) linkables) deps_hsc
+    let linkable_hsc = loadModulesHome (addRdrEnv <$> homeModInfo) deps_hsc
 #endif
-    return (ms, linkable_hsc)
-  -- Bit awkward we need to use evalGhcEnv here but setContext requires to run
-  -- in the Ghc monad
-  env2 <- liftIO $ evalGhcEnv env1 $ do
+    liftIO $ evalGhcEnv linkable_hsc $ do
 #if MIN_VERSION_ghc(9,13,0)
             setContext [Compat.IIModule (ms_mod ms)]
 #else
             setContext [Compat.IIModule (moduleName (ms_mod ms))]
 #endif
-            let df = flip xopt_set    LangExt.ExtendedDefaultRules
+            let setBackendForMode = case sessionMode of 
+                    SessionModeTypeOnly -> setBackend noBackend
+                    SessionModeBytecode _ -> setBackend ghciBackend
+                
+                df = flip xopt_set    LangExt.ExtendedDefaultRules
                    . flip xopt_unset  LangExt.MonomorphismRestriction
                    . flip gopt_set    Opt_ImplicitImportQualified
                    . flip gopt_unset  Opt_DiagnosticsShowCaret
                    . disableOptimisation
-                   . setBackend ghciBackend
+                   . setBackendForMode
                    $ (ms_hspp_opts ms) {
                         useColor = Never
                       , canUseColor = False }
             modifyDynFlags (const df)
+            let needs_quickcheck = sessionMode == SessionModeBytecode True
             when needs_quickcheck $ void $ addPackages ["QuickCheck"]
             getSession
-  return env2
 
 -- | Convert the typechecker's import specs into the interface representation,
 -- so the reconstructed iface for the current module records what it imports

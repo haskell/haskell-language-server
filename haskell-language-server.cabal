@@ -473,6 +473,7 @@ library hls-eval-plugin
     Ide.Plugin.Eval.Parse.Comments
     Ide.Plugin.Eval.Parse.Option
     Ide.Plugin.Eval.Rules
+    Ide.Plugin.Eval.Run
     Ide.Plugin.Eval.Util
 
   build-depends:
