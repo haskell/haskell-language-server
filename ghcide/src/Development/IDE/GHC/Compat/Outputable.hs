@@ -8,6 +8,7 @@ module Development.IDE.GHC.Compat.Outputable (
     showSDocForUser,
     ppr, pprPanic, text, vcat, (<+>), ($$), empty, hang, nest, punctuate,
     printSDocQualifiedUnsafe,
+    printSDocQualifiedOneLineUnsafe,
     queryQualifyName,
     QualifyName(..),
     printWithoutUniques,
@@ -95,9 +96,17 @@ printWithoutUniques' showSDoc =
     }) . ppr
 
 printSDocQualifiedUnsafe :: PrintUnqualified -> SDoc -> String
-printSDocQualifiedUnsafe unqual doc =
+printSDocQualifiedUnsafe = printSDocQualifiedUnsafe' renderWithContext
+
+-- | Like 'printSDocQualifiedUnsafe', but never breaks the output into
+-- several lines.
+printSDocQualifiedOneLineUnsafe :: PrintUnqualified -> SDoc -> String
+printSDocQualifiedOneLineUnsafe = printSDocQualifiedUnsafe' showSDocOneLine
+
+printSDocQualifiedUnsafe' :: (SDocContext -> SDoc -> String) -> PrintUnqualified -> SDoc -> String
+printSDocQualifiedUnsafe' showSDoc unqual doc =
   -- Taken from 'showSDocForUser'
-  renderWithContext (defaultSDocContext { sdocStyle = sty }) doc'
+  showSDoc (defaultSDocContext { sdocStyle = sty }) doc'
   where
     sty  = mkUserStyle unqual AllTheWay
     doc' = pprWithUnitState emptyUnitState doc

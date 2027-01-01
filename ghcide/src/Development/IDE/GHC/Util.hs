@@ -28,6 +28,7 @@ module Development.IDE.GHC.Util(
     printOutputable,
     printOutputableOneLine,
     printOutputableQualified,
+    printOutputableQualifiedOneLine,
     getExtensions,
     getExtensionsSet,
     stripOccNamePrefix,
@@ -194,6 +195,10 @@ printOutputableOneLine = printOutputable' printWithoutUniquesOneLine
 printOutputableQualified :: Outputable a => PrintUnqualified -> a -> T.Text
 printOutputableQualified ctx =
     printOutputable' (printSDocQualifiedUnsafe ctx . ppr)
+
+printOutputableQualifiedOneLine :: Outputable a => PrintUnqualified -> a -> T.Text
+printOutputableQualifiedOneLine ctx =
+    printOutputable' (printSDocQualifiedOneLineUnsafe ctx . ppr)
 
 printTypeQualified :: Type -> T.Text
 printTypeQualified = printOutputableOneLine . pprSigmaType

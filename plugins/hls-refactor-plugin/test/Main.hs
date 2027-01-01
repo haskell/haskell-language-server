@@ -701,6 +701,29 @@ typeWildCardActionTests = testGroup "type wildcard actions"
                "func::Integer -> Integer -> Integer"
         , "func x y = x + y"
         ]
+  , testUseTypeSignature "long signature stays on one line"
+        [ "func :: _"
+        , "func a b c d = (a :: Maybe Integer, b :: Either Bool Integer, c :: [Maybe (Either Integer Bool)], d :: Maybe [Bool])"
+        ]
+        [ "func :: Maybe Integer -> Either Bool Integer -> [Maybe (Either Integer Bool)] -> Maybe [Bool] -> (Maybe Integer, Either Bool Integer, [Maybe (Either Integer Bool)], Maybe [Bool])"
+        , "func a b c d = (a :: Maybe Integer, b :: Either Bool Integer, c :: [Maybe (Either Integer Bool)], d :: Maybe [Bool])"
+        ]
+  , testUseTypeSignatureWithImports "qualified import"
+        [ "import qualified Data.List.NonEmpty as NE" ]
+        [ "func :: _"
+        , "func x = (x :: Bool) NE.:| []"
+        ]
+        [ "func :: Bool -> NE.NonEmpty Bool"
+        , "func x = (x :: Bool) NE.:| []"
+        ]
+  , testUseTypeSignatureWithImports "type not in scope"
+        [ "import Data.List.NonEmpty (nonEmpty)" ]
+        [ "func :: _"
+        , "func = nonEmpty \"a\""
+        ]
+        [ "func :: Maybe (NonEmpty Char)"
+        , "func = nonEmpty \"a\""
+        ]
   , testNoUseTypeSignature "ignores typed holes"
         [ "func :: a -> a"
         , "func x = _"
@@ -739,9 +762,11 @@ typeWildCardActionTests = testGroup "type wildcard actions"
   where
     -- | Test session of given name, checking action "Use type signature..."
     --   on a test file with given content and comparing to expected result.
-    testUseTypeSignature name textIn textOut = testSession name $ do
-        let expectedContentAfterAction = T.unlines $ fileStart : textOut
-            content = T.unlines $ fileStart : textIn
+    testUseTypeSignature name = testUseTypeSignatureWithImports name []
+
+    testUseTypeSignatureWithImports name imports textIn textOut = testSession name $ do
+        let expectedContentAfterAction = T.unlines $ fileStart : imports <> textOut
+            content = T.unlines $ fileStart : imports <> textIn
         doc <- createDoc "Testing.hs" "haskell" content
 
         (Just addSignature) <- getUseTypeSigAction doc
