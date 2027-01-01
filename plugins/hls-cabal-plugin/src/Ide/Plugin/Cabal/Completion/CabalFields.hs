@@ -110,7 +110,7 @@ findTextWord cursor fields =
           lineFieldCol = Syntax.positionCol pos
           lineFieldLen = T.length decodedText
           offset = cursorCol - lineFieldCol in
-      -- Range check if cursor is inside or or next to found line.
+      -- Range check if cursor is inside or next to found line.
       -- The latter comparison includes the length of the line as offset,
       -- which is done to also include cursors that are at the end of a line.
       --    e.g. "foo,bar|"

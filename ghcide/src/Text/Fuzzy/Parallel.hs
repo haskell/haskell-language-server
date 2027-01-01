@@ -48,7 +48,7 @@ match (T.Text pArr pOff pLen) (T.Text sArr sOff sLen) = go 0 1 pOff sOff
       -- This is slightly broken for non-ASCII:
       -- 1. If code units, consisting a single pattern code point, are found as parts
       --    of different code points, it counts as a match. Unless you use a ton of emojis
-      --    as identifiers, such false positives should not be be a big deal,
+      --    as identifiers, such false positives should not be a big deal,
       --    and anyways HLS does not currently support such use cases, because it uses
       --    code point and UTF-16 code unit positions interchangeably.
       -- 2. Case conversions is not applied to non-ASCII code points, because one has

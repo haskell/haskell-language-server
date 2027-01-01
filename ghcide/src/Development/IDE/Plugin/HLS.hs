@@ -146,7 +146,7 @@ asGhcIdePlugin recorder (IdePlugins ls) =
         mkPluginFromDescriptor maker selector =
           case map (\p -> (p, selector p)) ls of
             -- If there are no plugins that provide a descriptor, use mempty to
-            -- create the plugin – otherwise we we end up declaring handlers for
+            -- create the plugin – otherwise we end up declaring handlers for
             -- capabilities that there are no plugins for
             [] -> mempty
             xs -> maker xs
